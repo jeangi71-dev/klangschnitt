@@ -17,3 +17,5 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 ## Veröffentlichen (wie pdf-wandler)
 - Version in package.json erhöhen → `npm run dist` → `dist\win-unpacked\Nicole schneidet den Song.exe` hier zuerst starten (Smart App Control kann unsignierte Dateien blockieren; dann NICHT veröffentlichen) → `gh release create vX.Y.Z` mit Setup-.exe, .blockmap und latest.yml aus dist\.
 - Das Programm sucht beim Start und alle 4 Stunden nach Updates, lädt sie still und installiert beim Schliessen (oder sofort über den Knopf «Jetzt neu starten»).
+- Eigener Server (19.12.2026, Wunsch): Die geplante Aufgabe `../oracle-server/apps-hochladen.mjs` lädt die neuste Setup-Datei aus `dist\` alle 10 Minuten in den Bereich «Apps» von Mein Server (Name in `NAMEN`: klangschnitt → «Nicole schneidet den Song»). Updates im Programm kommen weiterhin von GitHub.
+- Dauerhafter Download-Link: https://github.com/jeangi71-dev/klangschnitt/releases/latest
