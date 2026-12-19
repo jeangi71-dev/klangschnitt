@@ -53,7 +53,50 @@ for (const fmt of ['m4a', 'flac', 'wav', 'ogg']) {
   if (!ok) fehler++;
   console.log(ok ? '✓' : '✗', ('Format ' + fmt).padEnd(32), ok ? '' : r.stderr.slice(-300));
 }
-// Stille vorne/hinten wird erkannt? (über baueFilter nicht prüfbar – nur Graph-Gültigkeit)
 if (!baueFilter(basis).graph.includes('[aus]')) fehler++;
+
+// Teile aus zwei Liedern, neu zusammengesetzt (Lied B: anderer Ton, 30 s)
+const liedB = path.join(out, 'testlied-b.mp3');
+execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+  'aevalsrc=0.4*sin(2*PI*523*t)*(0.5+0.5*sin(2*PI*4*t)):s=44100:d=30', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', liedB]);
+const { uebergangDauer, messwerte } = require('../filter');
+const teilFaelle = [
+  { name: 'Teile ein Lied, umgestellt', teile: [{ s: 0, q: 20, z: 30 }, { s: 0, q: 5, z: 12 }, { s: 0, q: 20, z: 30 }], quellen: [quelle], ueb: 0.5 },
+  { name: 'Teile zwei Lieder', teile: [{ s: 0, q: 2, z: 15 }, { s: 1, q: 5, z: 12 }, { s: 0, q: 15, z: 42 }], quellen: [quelle, liedB], ueb: 1 },
+  { name: 'Teile mit Lautstärke je Teil', teile: [{ s: 0, q: 5, z: 15, g: -4 }, { s: 1, q: 3, z: 10, g: 6.5 }], quellen: [quelle, liedB], ueb: 0.5 },
+  { name: 'Teile zwei Lieder hart + Tempo', teile: [{ s: 1, q: 0, z: 4 }, { s: 0, q: 10, z: 20 }], quellen: [quelle, liedB], ueb: 0.01, tempo: 1.2 },
+];
+for (const f of teilFaelle) {
+  const ziel = path.join(out, f.name.replace(/[^\w]+/g, '_') + '.mp3');
+  const e = { ...basis, teile: f.teile, uebergang: f.ueb, tempo: f.tempo || 1 };
+  const { args, dauer } = ffmpegArgs(f.quellen, ziel, e, 'mp3');
+  const r = spawnSync(FF, ['-loglevel', 'error', ...args], { encoding: 'utf8' });
+  if (r.status !== 0) { console.log('✗', f.name, r.stderr.slice(-400)); fehler++; continue; }
+  const roh = f.teile.reduce((s, t) => s + t.z - t.q, 0) - (f.teile.length - 1) * uebergangDauer(f.teile, f.ueb);
+  const m = messen(ziel);
+  const ok = Math.abs(m.dauer - dauer) < 0.6 && Math.abs(dauer - roh / (f.tempo || 1)) < 0.01;
+  if (!ok) fehler++;
+  console.log(ok ? '✓' : '✗', f.name.padEnd(32), `Länge ${m.dauer.toFixed(2)} s (erwartet ${dauer.toFixed(2)})`);
+}
+
+// Normalisieren in zwei Durchgängen (wie beim Speichern im Programm)
+function lufs(datei) {
+  const r = spawnSync(FF, ['-hide_banner', '-i', datei, '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], { encoding: 'utf8' });
+  return messwerte(r.stderr, '-14');
+}
+for (const norm of ['-14', '-23', 'spitze']) {
+  const e = { ...basis, normalisieren: norm, lautDb: 0 };
+  const mg = baueFilter({ ...e, nurMessen: true });
+  const r1 = spawnSync(FF, ['-hide_banner', '-i', quelle, '-filter_complex', mg.graph, '-map', '[aus]', '-f', 'null', '-'], { encoding: 'utf8' });
+  const ziel = path.join(out, `norm_${norm}.wav`);
+  const { args } = ffmpegArgs(quelle, ziel, { ...e, messung: messwerte(r1.stderr, norm) }, 'wav');
+  const r2 = spawnSync(FF, ['-loglevel', 'error', ...args], { encoding: 'utf8' });
+  if (r2.status !== 0) { console.log('✗ Normalisieren', norm, r2.stderr.slice(-300)); fehler++; continue; }
+  let ok, text;
+  if (norm === 'spitze') { const sp = messen(ziel).spitze; ok = Math.abs(sp - -1) < 0.3; text = `Spitze ${sp.toFixed(2)} dB (soll −1)`; }
+  else { const I = lufs(ziel).I; ok = Math.abs(I - Number(norm)) < 1; text = `Lautheit ${I} LUFS (soll ${norm})`; }
+  if (!ok) fehler++;
+  console.log(ok ? '✓' : '✗', ('Normalisieren ' + norm).padEnd(32), text);
+}
 console.log(fehler ? `\n${fehler} Fehler` : '\nAlles in Ordnung');
 process.exit(fehler ? 1 : 0);

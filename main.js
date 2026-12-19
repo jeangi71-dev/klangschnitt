@@ -1,9 +1,9 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { ffmpegArgs, FORMATE, TEMPO } = require('./filter');
+const { ffmpegArgs, FORMATE, TEMPO, basis, baueFilter, normModus, messwerte, eingaben } = require('./filter');
 
 // ffmpeg liegt im Installer ausserhalb des asar-Archivs
 const FFMPEG = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
@@ -30,13 +30,15 @@ app.on('second-instance', (_e, args) => {
 
 function fenster() {
   win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 980, minHeight: 680,
+    width: 1280, height: 960, minWidth: 1000, minHeight: 760,
     backgroundColor: '#14161b', title: 'Nicole schneidet den Song', show: !flag('test-shot'),
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.removeMenu();
+  // Auf kleineren Bildschirmen das ganze Fenster nutzen, damit die Teile-Leiste Platz hat
+  if (!flag('test-shot') && screen.getPrimaryDisplay().workAreaSize.height < 1000) win.maximize();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.on('did-finish-load', async () => {
     if (offeneDatei) win.webContents.send('datei-oeffnen', offeneDatei);
@@ -112,11 +114,21 @@ function frei(ziel) {
 }
 
 async function speichern(quelle, ziel, einst, format, fortschritt) {
-  if (path.resolve(quelle).toLowerCase() === path.resolve(ziel).toLowerCase()) throw new Error('Das Original wird nie überschrieben. Wähle einen anderen Namen.');
+  const liste = einst.quellen && einst.quellen.length ? einst.quellen : [quelle];
+  if (liste.some((q) => path.resolve(q).toLowerCase() === path.resolve(ziel).toLowerCase())) throw new Error('Das Original wird nie überschrieben. Wähle einen anderen Namen.');
   const tmp = ziel + '.klangschnitt-tmp.' + (FORMATE[format] || FORMATE.mp3).ext;
+  // Normalisieren: zuerst das fertige Ergebnis genau messen (erste Hälfte des Balkens)
+  const norm = normModus(einst);
+  let e2 = einst;
+  if (norm) {
+    const { graph, dauer } = baueFilter({ ...einst, nurMessen: true });
+    const txt = await lauf(['-hide_banner', ...eingaben(liste, einst), '-filter_complex', graph, '-map', '[aus]', '-f', 'null', '-'],
+      { aufFortschritt: (p) => fortschritt(p / 2), dauer });
+    e2 = { ...einst, messung: messwerte(txt, norm) };
+  }
   const machen = async (mitBild) => {
-    const { args, dauer } = ffmpegArgs(quelle, tmp, einst, format, mitBild);
-    await lauf(args, { aufFortschritt: fortschritt, dauer });
+    const { args, dauer } = ffmpegArgs(liste, tmp, e2, format, mitBild);
+    await lauf(args, { aufFortschritt: (p) => fortschritt(norm ? 0.5 + p / 2 : p), dauer });
   };
   try {
     try { await machen(true); } catch { await machen(false); }
@@ -158,7 +170,14 @@ ipcMain.handle('laden', async (_e, datei) => {
   const [i, daten] = await Promise.all([info(datei), pcm(datei)]);
   return { ...i, name: path.basename(datei), pfad: datei, daten };
 });
-ipcMain.handle('gestreckt', (_e, datei, tempo) => pcm(datei, tempo));
+ipcMain.handle('gestreckt', (_e, dateien, tempo, teile, uebergang) => {
+  const datei = Array.isArray(dateien) ? dateien[0] : dateien;
+  if (!teile || !teile.length) return pcm(datei, tempo);
+  // Zusammengesetzte Teile, gleiche Rechnung wie beim Speichern, dann gestreckt
+  const b = basis({ teile, uebergang });
+  const graph = [...b.zeilen, `[roh]${TEMPO(tempo)},aresample=44100[aus]`].join(';');
+  return lauf(['-hide_banner', '-loglevel', 'error', ...eingaben([].concat(dateien), { teile }), '-filter_complex', graph, '-map', '[aus]', '-ac', '2', '-ar', '44100', '-f', 's16le', 'pipe:1'], { roh: true });
+});
 ipcMain.handle('speichern', (e, quelle, ziel, einst, format) =>
   speichern(quelle, ziel, einst, format, (p) => e.sender.send('fortschritt', p)));
 ipcMain.handle('zielname', (_e, quelle, ordner, format) => {

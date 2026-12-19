@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><style>
+:root{--bg:#14161b;--panel:#1c1f26;--panel2:#232731;--line:#2e3340;--text:#e8eaf0;--mut:#9aa1b2;--acc:#4f8cff;--grn:#2fbf8a;--red:#ff6b5a;--vio:#9b8cff}
+*{box-sizing:border-box}body{margin:0;background:#0d0f13;color:var(--text);font:14px "Segoe UI",sans-serif;width:1280px;padding:18px}
+h1{font-size:22px;margin:4px 0 14px;font-weight:600}
+.v{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:18px}
+.vt{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:17px;font-weight:600}
+.badge{background:var(--acc);color:#fff;border-radius:8px;padding:2px 10px;font-size:15px}
+.mut{color:var(--mut);font-size:13px;font-weight:400}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 12px;font-size:13px;display:inline-flex;gap:6px;align-items:center}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn.r{border-color:#7a3a33;color:#ffb3a9}
+.sp{flex:1}
+.lbl{font-size:12px;color:var(--mut);margin:12px 0 6px}
+</style></head><body>
+<h1>Mehrere Teile markieren, ausschneiden und neu zusammensetzen</h1>
+
+<div class="v">
+ <div class="vt"><span class="badge">A</span>Teile-Leiste unter der Wellenform <span class="mut">– oben das Original zum Markieren, unten die neue Reihenfolge</span></div>
+ <div class="panel">
+  <div class="bar">
+   <span class="mut">Markierung 0:48,2 – 1:12,0</span>
+   <button class="btn p">＋ Als Teil übernehmen</button>
+   <button class="btn r">✂ Aus dem Lied schneiden</button>
+   <button class="btn">⧉ Nur das behalten</button>
+   <button class="btn">｜ Hier teilen</button>
+   <div class="sp"></div><span class="mut">Ziehen = markieren · Strg+Ziehen = weitere Markierung</span>
+  </div>
+  <svg id="wa" width="1222" height="150"></svg>
+  <div class="lbl">Neue Reihenfolge – Teile mit der Maus verschieben · Doppelklick = vorhören · Entf = entfernen</div>
+  <svg id="sa" width="1222" height="86"></svg>
+  <div class="bar" style="margin:10px 0 0"><span class="mut">Übergang zwischen den Teilen</span><button class="btn">Weich 0,5 s ▾</button><div class="sp"></div><span class="mut">Neue Länge <b style="color:#fff">2:41</b></span><button class="btn p">▶ Ergebnis abspielen</button></div>
+ </div>
+</div>
+
+<div class="v">
+ <div class="vt"><span class="badge">B</span>Alles in einer Spur <span class="mut">– die Wellenform zerfällt direkt in Blöcke, die man verschiebt</span></div>
+ <div class="panel">
+  <div class="bar">
+   <button class="btn">｜ Teilen (S)</button><button class="btn r">✂ Ausschneiden (Entf)</button><button class="btn">⧉ Kopieren</button><button class="btn">📋 Einfügen</button><button class="btn">↶ Rückgängig</button>
+   <div class="sp"></div><span class="mut">Block anklicken = auswählen · ziehen = verschieben · Lücken schliessen sich selbst</span>
+  </div>
+  <svg id="wb" width="1222" height="170"></svg>
+  <div class="bar" style="margin:10px 0 0"><span class="mut">Übergang</span><button class="btn">Weich 0,5 s ▾</button><div class="sp"></div><span class="mut">Neue Länge <b style="color:#fff">2:41</b></span><button class="btn p">▶ Abspielen</button></div>
+ </div>
+</div>
+
+<script>
+let seed=3;const r=()=>(seed=(seed*9301+49297)%233280)/233280;
+const env=(i,n)=>{const x=i/n;return 0.25+0.6*Math.abs(Math.sin(x*7))+0.15*r()};
+function wave(H,x0,x1,col,step=4,amp=0.44,off=0,n0=0,ntot=300){let s='';for(let x=x0;x<x1;x+=step){const a=Math.max(2,env((x+off)/4,ntot)*H*amp);s+=`<rect x="${x}" y="${H/2-a}" width="${step-1.2}" height="${a*2}" rx="1" fill="${col}"/>`}return s}
+// A
+{const W=1222,H=150;let s=`<rect width="${W}" height="${H}" rx="8" fill="#171a20"/>`;
+s+=wave(H,0,W,'#4f8cff');
+const marks=[[150,330,'#2fbf8a','1'],[520,700,'#f0b44a','2'],[880,1060,'#ff6b9a','3']];
+for(const [a,b,c,t] of marks){s+=`<rect x="${a}" y="0" width="${b-a}" height="${H}" fill="${c}" opacity=".22"/><rect x="${a}" y="0" width="${b-a}" height="4" fill="${c}"/><line x1="${a}" y1="0" x2="${a}" y2="${H}" stroke="${c}" stroke-width="2"/><line x1="${b}" y1="0" x2="${b}" y2="${H}" stroke="${c}" stroke-width="2"/><rect x="${a+6}" y="10" width="22" height="20" rx="5" fill="${c}"/><text x="${a+17}" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="#14161b" font-family="Segoe UI">${t}</text>`}
+s+=`<rect x="400" y="0" width="80" height="${H}" fill="#fff" opacity=".12"/><line x1="400" y1="0" x2="400" y2="${H}" stroke="#fff" stroke-dasharray="4 3"/><line x1="480" y1="0" x2="480" y2="${H}" stroke="#fff" stroke-dasharray="4 3"/>`;
+document.getElementById('wa').innerHTML=s;
+const S=document.getElementById('sa');let t=`<rect width="${W}" height="86" rx="8" fill="#171a20"/>`;
+const clips=[['3','#ff6b9a',0,260,'Refrain'],['1','#2fbf8a',268,540,'Intro'],['2','#f0b44a',548,760,'Strophe'],['3','#ff6b9a',768,1028,'Refrain']];
+for(const [n,c,a,b,name] of clips){t+=`<rect x="${a+6}" y="8" width="${b-a-6}" height="70" rx="8" fill="${c}" opacity=".18" stroke="${c}" stroke-width="2"/>`;for(let x=a+14;x<b-8;x+=4){const h=Math.max(2,env(x/3,300)*24);t+=`<rect x="${x}" y="${50-h}" width="2.6" height="${h*2-14}" fill="${c}" opacity=".85"/>`}
+t+=`<rect x="${a+12}" y="14" width="22" height="20" rx="5" fill="${c}"/><text x="${a+23}" y="29" text-anchor="middle" font-size="13" font-weight="700" fill="#14161b" font-family="Segoe UI">${n}</text><text x="${a+42}" y="29" font-size="12" fill="#e8eaf0" font-family="Segoe UI">${name}</text>`}
+for(const x of [264,544,764])t+=`<path d="M${x-8} 70 L${x+8} 18 M${x-8} 18 L${x+8} 70" stroke="#9b8cff" stroke-width="1.5" opacity=".9"/>`;
+t+=`<rect x="1040" y="8" width="170" height="70" rx="8" fill="none" stroke="#465066" stroke-dasharray="6 4"/><text x="1125" y="48" text-anchor="middle" font-size="12" fill="#9aa1b2" font-family="Segoe UI">Teil hierher ziehen</text>`;
+t+=`<g opacity=".95"><rect x="548" y="2" width="212" height="82" rx="9" fill="none" stroke="#fff" stroke-width="2"/></g>`;
+S.innerHTML=t;}
+// B
+{const W=1222,H=170;let s=`<rect width="${W}" height="${H}" rx="8" fill="#171a20"/>`;
+const blocks=[[0,300,'#4f8cff','A'],[306,520,'#4f8cff','B'],[526,780,'#4f8cff','C'],[786,1222,'#4f8cff','D']];
+blocks.forEach(([a,b,c,n],i)=>{const sel=i==2;s+=`<rect x="${a}" y="${sel?2:12}" width="${b-a}" height="${H-(sel?4:24)}" rx="8" fill="${sel?'#2a2742':'#1d2230'}" stroke="${sel?'#9b8cff':'#2e3340'}" stroke-width="${sel?2:1}"/>`;s+=wave(H,a+6,b-6,sel?'#9b8cff':'#4f8cff',4,0.36,i*37);s+=`<rect x="${a+8}" y="${sel?10:20}" width="22" height="20" rx="5" fill="${sel?'#9b8cff':'#4f8cff'}"/><text x="${a+19}" y="${sel?25:35}" text-anchor="middle" font-size="13" font-weight="700" fill="#14161b" font-family="Segoe UI">${n}</text>`});
+s+=`<g transform="translate(560 -2)" opacity=".55"><rect x="0" y="40" width="254" height="100" rx="8" fill="#9b8cff" opacity=".25" stroke="#9b8cff" stroke-dasharray="6 4"/></g>`;
+s+=`<path d="M300 ${H/2} l-8 -6 v12z M306 ${H/2} l8 -6 v12z" fill="#9aa1b2"/>`;
+s+=`<line x1="600" y1="0" x2="600" y2="${H}" stroke="#fff" stroke-width="2"/>`;
+s+=`<rect x="610" y="${H-34}" width="210" height="24" rx="12" fill="#2a2742"/><text x="715" y="${H-17}" text-anchor="middle" font-size="12" fill="#c8bfff" font-family="Segoe UI">Teil C wird nach hinten verschoben</text>`;
+document.getElementById('wb').innerHTML=s;}
+</script></body></html>

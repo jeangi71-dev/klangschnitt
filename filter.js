@@ -1,4 +1,4 @@
-﻿// Baut aus den Einstellungen die ffmpeg-Filterkette.
+// Baut aus den Einstellungen die ffmpeg-Filterkette.
 // Reine Rechenfunktion ohne Seiteneffekte, damit sie getestet werden kann.
 'use strict';
 
@@ -62,14 +62,58 @@ function effekt(name, label, aus, laenge, seite, tag) {
  *      einblenden, ausblenden, effektAnfang, effektEnde, angleichen }
  * Gibt { graph, dauer } zurück; Ausgang heisst [aus].
  */
-function baueFilter(e) {
-  const start = Math.max(0, e.start || 0);
-  const ende = Math.max(start + 0.05, e.ende);
-  const tempo = Math.min(2, Math.max(0.5, e.tempo || 1));
-  let dauer = (ende - start) / tempo;
+// Übergangslänge zwischen Teilen: höchstens die Hälfte des kürzesten Teils
+function uebergangDauer(teile, x) {
+  if (!teile || teile.length < 2) return 0;
+  const kuerzest = Math.min(...teile.map((t) => t.z - t.q));
+  return Math.max(0.01, Math.min(x || 0.01, kuerzest / 2));
+}
 
-  const kette = [`aformat=sample_fmts=fltp:channel_layouts=stereo`, `aresample=${SR}`,
-    `atrim=start=${zahl(start)}:end=${zahl(ende)}`, 'asetpts=PTS-STARTPTS'];
+/**
+ * Rohton vor Tempo und Blenden: entweder start…ende oder die Teile e.teile ([{s, q, z}])
+ * in ihrer Reihenfolge, mit weichem Übergang e.uebergang (s). s = Nummer der Eingangsdatei
+ * (mehrere Lieder möglich). Ausgang [roh].
+ */
+function basis(e) {
+  const vor = (k) => `[${k}:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=${SR}`;
+  const teile = (e.teile || []).filter((t) => t.z - t.q > 0.05);
+  if (!teile.length) {
+    const start = Math.max(0, e.start || 0);
+    const ende = Math.max(start + 0.05, e.ende);
+    return { zeilen: [`${vor(0)},atrim=start=${zahl(start)}:end=${zahl(ende)},asetpts=PTS-STARTPTS[roh]`], laenge: ende - start };
+  }
+  const n = teile.length;
+  const zeilen = [];
+  // Jeder Teil ist ein eigener Eingang (siehe eingaben: -ss/-t schon beim Lesen).
+  // Nicht mit asplit arbeiten: asplit + acrossfade blieb in ffmpeg stehen (19.12.2026).
+  teile.forEach((t, i) => zeilen.push(`${vor(i)},atrim=end=${zahl(t.z - t.q)},asetpts=PTS-STARTPTS${t.g ? `,volume=${zahl(t.g, 2)}dB` : ''}[t${i}]`));
+  if (n === 1) {
+    zeilen.push('[t0]anull[roh]');
+    return { zeilen, laenge: teile[0].z - teile[0].q };
+  }
+  const d = uebergangDauer(teile, e.uebergang);
+  let vorher = 't0';
+  for (let i = 1; i < n; i++) {
+    const aus = i === n - 1 ? 'roh' : `x${i}`;
+    zeilen.push(`[${vorher}][t${i}]acrossfade=d=${zahl(d)}:c1=qsin:c2=qsin[${aus}]`);
+    vorher = aus;
+  }
+  const summe = teile.reduce((s, t) => s + (t.z - t.q), 0);
+  return { zeilen, laenge: summe - (n - 1) * d };
+}
+
+// Gewählter Standard: 'aus', '-14', '-16', '-23', '-9' oder 'spitze' (alt: angleichen = -14)
+function normModus(e) {
+  const n = e.normalisieren || (e.angleichen ? '-14' : 'aus');
+  return n === 'aus' ? null : n;
+}
+
+function baueFilter(e) {
+  const tempo = Math.min(2, Math.max(0.5, e.tempo || 1));
+  const b = basis(e);
+  let dauer = b.laenge / tempo;
+
+  const kette = [];
   // Tempo immer mit Rubber Band in höchster Qualität: Tonhöhe bleibt gleich (Entscheid 19.12.2026)
   if (Math.abs(tempo - 1) > 0.001) kette.push(TEMPO(tempo));
   const ein = Math.min(e.einblenden || 0, dauer / 2);
@@ -77,7 +121,7 @@ function baueFilter(e) {
   if (ein > 0) kette.push(`afade=t=in:st=0:d=${zahl(ein)}:curve=qsin`);
   if (aus > 0) kette.push(`afade=t=out:st=${zahl(dauer - aus)}:d=${zahl(aus)}:curve=qsin`);
 
-  const zeilen = [`[0:a:0]${kette.join(',')}[haupt]`];
+  const zeilen = [...b.zeilen, `[roh]${kette.length ? kette.join(',') : 'anull'}[haupt]`];
   const fa = e.effektAnfang && e.effektAnfang !== 'kein' ? e.effektAnfang : null;
   const fe = e.effektEnde && e.effektEnde !== 'kein' ? e.effektEnde : null;
 
@@ -115,7 +159,24 @@ function baueFilter(e) {
   }
 
   const schluss = [];
-  if (e.angleichen) schluss.push('loudnorm=I=-14:TP=-1:LRA=11', `aresample=${SR}`);
+  // Normalisieren auf einen Standard. Beim Speichern zwei Durchgänge: zuerst messen (e.nurMessen),
+  // dann mit den Messwerten (e.messung) genau angleichen.
+  const norm = normModus(e);
+  if (norm === 'spitze') {
+    if (e.nurMessen) schluss.push('volumedetect');
+    else if (e.messung) schluss.push(`volume=${zahl(-1 - e.messung.spitze, 2)}dB`);
+  } else if (norm) {
+    const I = Number(norm);
+    if (e.nurMessen) schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11:print_format=json`);
+    else if (e.messung) {
+      const m = e.messung;
+      schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true`, `aresample=${SR}`);
+    } else schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11`, `aresample=${SR}`);
+  }
+  if (e.nurMessen) {
+    zeilen.push(`[${letzter}]${schluss.length ? schluss.join(',') : 'anull'}[aus]`);
+    return { graph: zeilen.join(';'), dauer };
+  }
   // Lautstärke nach dem Angleichen, damit der Regler immer wirkt
   if (e.lautDb) schluss.push(`volume=${zahl(e.lautDb, 2)}dB`);
   schluss.push('alimiter=limit=0.97:level=false');
@@ -141,6 +202,19 @@ function schaetzeDauer(d, fa, fe, lA, lE) {
   return d;
 }
 
+// Messwerte aus der ffmpeg-Ausgabe lesen (loudnorm als JSON, sonst volumedetect)
+function messwerte(txt, norm) {
+  if (norm === 'spitze') {
+    const m = /max_volume: (-?[\d.]+) dB/.exec(txt);
+    return { spitze: m ? Number(m[1]) : -1 };
+  }
+  const j = /\{[^{}]*"input_i"[^{}]*\}/.exec(txt);
+  if (!j) throw new Error('Die Lautheit liess sich nicht messen');
+  const d = JSON.parse(j[0]);
+  const zahl = (x, ersatz) => (Number.isFinite(Number(x)) ? Number(x) : ersatz);
+  return { I: zahl(d.input_i, -70), TP: zahl(d.input_tp, -70), LRA: zahl(d.input_lra, 0), thresh: zahl(d.input_thresh, -70), offset: zahl(d.target_offset, 0) };
+}
+
 const FORMATE = {
   mp3: { ext: 'mp3', args: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'], bild: true },
   m4a: { ext: 'm4a', args: ['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'], bild: true },
@@ -150,13 +224,22 @@ const FORMATE = {
 };
 
 // Vollständige Argumentliste für ffmpeg
+// Eingänge für ffmpeg: ohne Teile die Lieder selbst, mit Teilen je Teil ein Ausschnitt (-ss/-t)
+function eingaben(eingang, e) {
+  const liste = Array.isArray(eingang) ? eingang : [eingang];
+  const teile = (e.teile || []).filter((t) => t.z - t.q > 0.05);
+  if (!teile.length) return liste.flatMap((d) => ['-i', d]);
+  return teile.flatMap((t) => ['-ss', zahl(t.q), '-t', zahl(t.z - t.q + 0.05), '-i', liste[t.s || 0] || liste[0]]);
+}
+
+// eingang: eine Datei oder eine Liste (erstes Lied = Nummer 0, liefert Titelangaben und Bild)
 function ffmpegArgs(eingang, ausgang, e, format, mitBild = true) {
   const { graph, dauer } = baueFilter(e);
   const f = FORMATE[format] || FORMATE.mp3;
-  const args = ['-hide_banner', '-y', '-i', eingang, '-filter_complex', graph, '-map', '[aus]'];
+  const args = ['-hide_banner', '-y', ...eingaben(eingang, e), '-filter_complex', graph, '-map', '[aus]'];
   if (mitBild && f.bild) args.push('-map', '0:v?', '-c:v', 'copy', '-disposition:v', 'attached_pic');
   args.push('-map_metadata', '0', ...f.args, ausgang);
   return { args, dauer };
 }
 
-module.exports = { baueFilter, ffmpegArgs, FORMATE, effektLaenge, NACHKLANG, TEMPO };
+module.exports = { eingaben, messwerte, normModus, baueFilter, basis, uebergangDauer, ffmpegArgs, FORMATE, effektLaenge, NACHKLANG, TEMPO };

@@ -94,7 +94,13 @@ function refrain(buf, laenge = 30) {
 }
 
 // Ungefähre Lautheit (LUFS-ähnlich, mit Ausblenden leiser Stellen) → Ausgleich auf −14
-function angleichDb(buf, start, ende) {
+function angleichDb(buf, start, ende, ziel = '-14') {
+  if (ziel === 'spitze') {
+    let m = 1e-6;
+    const a0 = Math.floor(start * SR), a1 = Math.min(buf.length, Math.ceil(ende * SR));
+    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = a0; i < a1; i++) { const v = Math.abs(d[i]); if (v > m) m = v; } }
+    return Math.max(-12, Math.min(24, -1 - 20 * Math.log10(m)));
+  }
   const { energie, blockSek } = bloecke(buf, 0.4);
   const a = Math.floor(start / blockSek);
   const e = Math.min(energie.length, Math.ceil(ende / blockSek));
@@ -106,10 +112,87 @@ function angleichDb(buf, start, ende) {
   const gut = werte.filter((v) => v > relativ);
   if (gut.length) mittel = gut.reduce((s, v) => s + v, 0) / gut.length;
   const lufs = 10 * Math.log10(mittel) + 3 - 0.691;
-  return Math.max(-12, Math.min(12, -14 - lufs));
+  return Math.max(-24, Math.min(12, Number(ziel) - lufs));
 }
 
 const qsin = (x) => Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, x)));
+
+// Gleiche Regel wie filter.js: höchstens die Hälfte des kürzesten Teils
+function uebergangDauer(teile, x) {
+  if (!teile || teile.length < 2) return 0;
+  const kuerzest = Math.min(...teile.map((t) => t.z - t.q));
+  return Math.max(0.01, Math.min(x || 0.01, kuerzest / 2));
+}
+
+// Teile in ihrer Reihenfolge aneinanderhängen, mit weichem Übergang (wie acrossfade in ffmpeg)
+function zusammensetzen(ctx, buf, teile, x) {
+  const d = uebergangDauer(teile, x);
+  const dS = Math.round(d * SR);
+  const laengen = teile.map((t) => Math.max(1, Math.round((t.z - t.q) * SR)));
+  const total = laengen.reduce((s, n) => s + n, 0) - (teile.length - 1) * dS;
+  const out = ctx.createBuffer(2, Math.max(1, total), SR);
+  // buf: ein Lied oder eine Liste von Liedern (Teil.s = Nummer des Lieds)
+  const liste = Array.isArray(buf) ? buf : [buf];
+  for (let ch = 0; ch < 2; ch++) {
+    const o = out.getChannelData(ch);
+    let pos = 0;
+    teile.forEach((t, i) => {
+      const q = liste[t.s || 0].getChannelData(ch);
+      const a = Math.round(t.q * SR);
+      const n = laengen[i];
+      const f = Math.pow(10, (t.g || 0) / 20);
+      const ein = i > 0 ? dS : 0;
+      const aus = i < teile.length - 1 ? dS : 0;
+      for (let k = 0; k < n; k++) {
+        let v = (q[a + k] || 0) * f;
+        if (k < ein) v *= qsin(k / ein);
+        if (k >= n - aus) v *= qsin((n - k) / aus);
+        const j = pos + k;
+        if (j < o.length) o[j] += v;
+      }
+      pos += n - dS;
+    });
+  }
+  return out;
+}
+
+// Nächster Schlag (stärkster Einsatz) um die Zeit t, höchstens ±fenster s entfernt.
+// Ergebnis liegt 10 ms vor dem Einsatz, damit der Anschlag ganz drin bleibt.
+function einsatz(buf, t, fenster = 0.35) {
+  const B = Math.round(SR * 0.01);
+  const a0 = Math.max(0, Math.floor((t - fenster) * SR / B) - 4), a1 = Math.min(Math.floor(buf.length / B) - 1, Math.ceil((t + fenster) * SR / B));
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const e = [];
+  for (let b = a0; b <= a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = l[k] + r[k]; s += v * v; } e.push(Math.sqrt(s / B)); }
+  let best = -1, bt = t;
+  for (let i = 4; i < e.length; i++) {
+    const vor = (e[i - 1] + e[i - 2] + e[i - 3] + e[i - 4]) / 4;
+    const anstieg = e[i] - vor;
+    const zeitI = (a0 + i) * B / SR;
+    // Näher liegende Schläge leicht bevorzugen
+    const wert = anstieg * (1 - 0.5 * Math.abs(zeitI - t) / fenster);
+    if (wert > best) { best = wert; bt = zeitI; }
+  }
+  if (best <= 0.002) return t;
+  return Math.max(0, Math.min(buf.duration, bt - 0.01));
+}
+
+// Spitzenwerte eines Abschnitts (für die kleinen Wellenformen der Teile)
+function spitzen(buf, q, z, n) {
+  const l = buf.getChannelData(0);
+  const r = buf.getChannelData(1);
+  const a0 = Math.floor(q * SR), a1 = Math.min(l.length, Math.floor(z * SR));
+  const out = new Float32Array(Math.max(1, n));
+  const pro = (a1 - a0) / out.length;
+  for (let x = 0; x < out.length; x++) {
+    const a = a0 + Math.floor(x * pro), b = Math.min(a1, a0 + Math.floor((x + 1) * pro));
+    const st = Math.max(1, Math.floor((b - a) / 200));
+    let m = 0;
+    for (let i = a; i < b; i += st) { const v = Math.max(Math.abs(l[i]), Math.abs(r[i])); if (v > m) m = v; }
+    out[x] = m;
+  }
+  return out;
+}
 
 class Spieler {
   constructor() {
@@ -267,4 +350,4 @@ class Spieler {
   }
 }
 
-window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG };
+window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, spitzen };

@@ -19,3 +19,11 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Das Programm sucht beim Start und alle 4 Stunden nach Updates, lädt sie still und installiert beim Schliessen (oder sofort über den Knopf «Jetzt neu starten»).
 - Eigener Server (19.12.2026, Wunsch): Die geplante Aufgabe `../oracle-server/apps-hochladen.mjs` lädt die neuste Setup-Datei aus `dist\` alle 10 Minuten in den Bereich «Apps» von Mein Server (Name in `NAMEN`: klangschnitt → «Nicole schneidet den Song»). Updates im Programm kommen weiterhin von GitHub.
 - Dauerhafter Download-Link: https://github.com/jeangi71-dev/klangschnitt/releases/latest
+
+## Teile und mehrere Lieder (19.12.2026, Version 1.1.0)
+- Wunsch: mehrere Teile markieren, ausschneiden und neu zusammensetzen («wie Steinberg»), auch Teile aus einem zweiten Lied einfügen. Variante A aus design/teile.png gewählt: Teile-Leiste unter der Wellenform.
+- Bedienung: Ziehen in der Wellenform = Markierung, Strg+Ziehen = weitere. Knöpfe «Als Teil übernehmen», «Aus dem Lied schneiden», «Nur das behalten», «Hier teilen» (S), «Markierungen» (Esc). In der Leiste: verschieben mit der Maus, Doppelklick = vorhören, Doppeln, Entfernen (Entf), Übergang (Hart bis 2 s), «Ganzes Lied».
+- Weitere Lieder: Reiter A, B, … über der Wellenform («＋ Weiteres Lied» oder Datei ins Fenster ziehen). Teile tragen `s` = Nummer des Lieds; `E.quellen` = Pfade, Lied A liefert Titelangaben und Bild.
+- ffmpeg: jeder Teil ist ein eigener Eingang mit `-ss/-t` (filter.js `eingaben`). Nicht asplit verwenden: asplit + acrossfade blieb in ffmpeg stehen.
+- Normalisieren (Wunsch 19.12.2026, ersetzt «Lautheit angleichen»): Auswahl Aus, Streaming −14, Podcast −16, Radio/TV −23, Laut −9 LUFS, Spitze auf −1 dB. Beim Speichern zwei Durchgänge (messen, dann genau angleichen), geprüft in `npm test`.
+- Bedienungstest Teile: `electron . --test-js=test/ui-teile.js --test-shot=test-out/ui-teile.png` (braucht vorher `npm test` für testlied-b.mp3).- Teile anpassen (Wunsch 19.12.2026): Anfang/Ende jedes Teils ziehbar (Rand in der Leiste oder Griffe in der Wellenform) und fein mit ‹ › (0,05 s). Helfer: «▶ Anhören» (Übergang ab 3 s davor), «Auf Takt» (Schnitte auf den nächsten Einsatz, audio.js `einsatz`), «Gleich laut» (Lautstärke je Teil `t.g` in dB, gleich laut wie Teil 1).

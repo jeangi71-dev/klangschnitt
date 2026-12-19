@@ -20,6 +20,7 @@
 <div class="wrap" id="haupt">
   <div class="wave">
     <div class="info">
+      <div class="quellen" id="quellen" hidden></div>
       <span class="chip gruen">
         <button class="mini" data-schub="start:-0.1" title="0,1 s früher">‹</button>
         Anfang <b id="anfangZeit">0:00,0</b>
@@ -31,12 +32,19 @@
         <button class="mini" data-schub="ende:0.1" title="0,1 s später">›</button>
       </span>
       <span>Neue Länge <b id="neueLaenge">0:00</b></span>
-      <span class="hinweis">Ziehe die Griffe oder klicke in die Wellenform</span>
       <div class="sp"></div>
       <div class="smart">
         <button class="btn" id="stille" title="Stille am Anfang und Ende automatisch wegschneiden">✨ Stille wegschneiden</button>
         <button class="btn" id="refrain" title="Den lautesten Teil von 30 Sekunden auswählen">🎯 Refrain finden</button>
       </div>
+    </div>
+    <div class="markleiste">
+      <span class="mut" id="markInfo">Ziehe in der Wellenform, um Teile zu markieren · Strg+Ziehen = weitere Markierung</span>
+      <button class="btn p klein" id="alsTeil">＋ Als Teil übernehmen</button>
+      <button class="btn rot klein" id="ausschneiden">✂ Aus dem Lied schneiden</button>
+      <button class="btn klein" id="behalten">⧉ Nur das behalten</button>
+      <button class="btn klein" id="teilen" title="Taste S">｜ Hier teilen</button>
+      <button class="btn klein" id="markWeg" title="Esc">✕ Markierungen</button>
     </div>
     <div class="leinwand" id="leinwandBox">
       <canvas id="welle"></canvas>
@@ -59,6 +67,25 @@
       <button class="btn" id="anfangHier" title="Taste A">⇤ Anfang hier</button>
       <button class="btn" id="endeHier" title="Taste E">Ende hier ⇥</button>
     </div>
+    <div class="teilkopf">
+      <span class="mut" id="teilInfo">Neue Reihenfolge – Teile mit der Maus verschieben · Doppelklick = vorhören · Entf = entfernen</span>
+      <div class="sp"></div>
+      <span class="randzeile" id="randzeile" title="Anfang und Ende des gewählten Teils fein verschieben (je 0,05 s)"><span>Anfang</span><button class="btn mini" data-rand="q:-0.05">‹</button><b id="teilQ">–</b><button class="btn mini" data-rand="q:0.05">›</button><span>Ende</span><button class="btn mini" data-rand="z:-0.05">‹</button><b id="teilZ">–</b><button class="btn mini" data-rand="z:0.05">›</button><button class="btn klein" id="uebergangHoeren" title="Den Übergang vor diesem Teil anhören">▶ Anhören</button></span>
+      <button class="btn klein" id="einrasten" title="Schnitte auf den nächsten Schlag setzen, damit der Rhythmus durchläuft">🥁 Auf Takt</button>
+      <button class="btn klein" id="teileLaut" title="Alle Teile gleich laut machen (wichtig bei Teilen aus anderen Liedern)">🔊 Gleich laut</button>
+      <button class="btn klein" id="doppeln">⧉ Doppeln</button>
+      <button class="btn klein" id="entfernen">✕ Entfernen</button>
+      <span class="mut">Übergang</span>
+      <select id="uebergang" class="klein-sel">
+        <option value="0.01">Hart</option>
+        <option value="0.1">Kurz 0,1 s</option>
+        <option value="0.5">Weich 0,5 s</option>
+        <option value="1">Weich 1 s</option>
+        <option value="2">Lang 2 s</option>
+      </select>
+      <button class="btn klein" id="aufloesen" title="Zurück zum ganzen Lied">↺ Ganzes Lied</button>
+    </div>
+    <div class="streifen"><canvas id="streifen"></canvas></div>
   </div>
 
   <div class="cards">
@@ -67,7 +94,7 @@
       <div class="row"><label>Lautstärke <b id="lautWert">0 dB</b></label><input type="range" id="laut" min="-12" max="12" step="0.5" value="0" data-standard="0"></div>
       <div class="row"><label>Tempo <b id="tempoWert">100 %</b></label><input type="range" id="tempo" min="50" max="150" step="1" value="100" data-standard="100"></div>
       <div class="mut klein-text">🎼 Tonhöhe bleibt immer gleich · Studioqualität</div>
-      <label class="chk"><input type="checkbox" id="angleichen"><i></i>Lautheit automatisch angleichen</label>
+      <div class="normzeile"><span>Normalisieren</span><select id="normalisieren" class="klein-sel" title="Gleicht die fertige Datei auf einen Standard an"><option value="aus">Aus</option><option value="-14">Streaming −14 LUFS</option><option value="-16">Podcast −16 LUFS</option><option value="-23">Radio/TV −23 LUFS</option><option value="-9">Laut −9 LUFS</option><option value="spitze">Spitze auf −1 dB</option></select></div>
     </div>
     <div class="card">
       <h3><span class="dot gruen"></span>Anfang</h3>
