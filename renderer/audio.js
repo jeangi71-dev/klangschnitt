@@ -177,28 +177,47 @@ function zusammensetzen(ctx, buf, teile, x) {
 
 // Tempo eines Lieds in Schlägen pro Minute (60–180), aus der Mitte des Lieds (bis 60 s).
 // 0 = kein deutlicher Takt erkennbar.
+// Lautstärke je Stück aus den Quadratsummen, über ±k Nachbarstücke gemittelt. Das Fenster muss länger sein
+// als eine Bassschwingung (~25 ms), sonst flackert der Wert und täuscht einen falschen Takt vor (19.12.2026).
+function glatt(summen, k, B) {
+  const e = new Float32Array(summen.length);
+  for (let i = 0; i < summen.length; i++) {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(summen.length - 1, i + k); j++) { s += summen[j]; n++; }
+    e[i] = Math.sqrt(s / (n * B));
+  }
+  return e;
+}
+
 function bpm(buf) {
   const B = Math.round(SR * 0.005);
   const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
   const alle = Math.floor(buf.length / B);
   const a0 = Math.max(0, Math.floor(alle / 2 - 6000)), a1 = Math.min(alle, a0 + 12000);
-  const e = new Float32Array(a1 - a0);
-  for (let b = a0; b < a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = l[k] + r[k]; s += v * v; } e[b - a0] = Math.sqrt(s / B); }
-  // Anstiege der Lautstärke (Einsätze)
+  const summen = new Float32Array(a1 - a0);
+  for (let b = a0; b < a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = l[k] + r[k]; s += v * v; } summen[b - a0] = s; }
+  const e = glatt(summen, 2, B);
+  // Lautstärke logarithmisch (wie das Ohr): langsames Wabern zählt wenig, scharfe Anschläge viel
+  let lautest = 1e-9;
+  for (let i = 0; i < e.length; i++) lautest = Math.max(lautest, e[i]);
+  for (let i = 0; i < e.length; i++) e[i] = Math.log(1 + 1000 * e[i] / lautest);
+  // Anstiege der Lautstärke (Einsätze), über 10 ms
   const o = new Float32Array(e.length);
   let mittel = 0;
-  for (let i = 1; i < e.length; i++) { o[i] = Math.max(0, e[i] - e[i - 1]); mittel += o[i]; }
+  for (let i = 2; i < e.length; i++) { o[i] = Math.max(0, e[i] - e[i - 2]); mittel += o[i]; }
   mittel /= o.length;
   if (mittel < 1e-5) return 0;
   for (let i = 0; i < o.length; i++) o[i] -= mittel;
   const lagMin = Math.round(60 / 180 / 0.005), lagMax = Math.round(60 / 60 / 0.005);
-  const ac = new Float32Array(lagMax + 2);
-  for (let lag = lagMin - 1; lag <= lagMax + 1; lag++) { let s = 0; for (let i = 0; i + lag < o.length; i++) s += o[i] * o[i + lag]; ac[lag] = s / (o.length - lag); }
+  const ac = new Float32Array(4 * lagMax + 2);
+  for (let lag = lagMin - 1; lag <= Math.min(4 * lagMax + 1, o.length - 1); lag++) { let s = 0; for (let i = 0; i + lag < o.length; i++) s += o[i] * o[i + lag]; ac[lag] = s / (o.length - lag); }
   // Leicht bevorzugt um 120 Schläge pro Minute (übliche Musik)
   let best = -Infinity, bl = 0;
   for (let lag = lagMin; lag <= lagMax; lag++) {
     const bpmHier = 60 / (lag * 0.005);
-    const w = ac[lag] * (1 - 0.15 * Math.abs(Math.log2(bpmHier / 120)));
+    // Ein echter Takt wiederholt sich: auch nach 2 und 4 Schlägen muss es passen
+    const mehr = (m) => (lag * m < ac.length ? ac[lag * m] : 0);
+    const w = (ac[lag] + 0.5 * mehr(2) + 0.25 * mehr(4)) * (1 - 0.15 * Math.abs(Math.log2(bpmHier / 120)));
     if (w > best) { best = w; bl = lag; }
   }
   if (best <= 0) return 0;
@@ -211,29 +230,37 @@ function bpm(buf) {
 // Takt-Raster eines Lieds: Tempo, Lage der Schläge und der «Eins» (Taktanfang, 4 Schläge pro Takt).
 // Die Eins wird an den stärksten tiefen Anschlägen erkannt (Bassdrum). null = kein deutlicher Takt.
 function raster(buf) {
-  const b = bpm(buf);
-  if (!b) return null;
-  const P = 60 / b, dt = 0.01, B = Math.round(SR * dt);
+  const b0 = bpm(buf);
+  if (!b0) return null;
+  const dt = 0.01, B = Math.round(SR * dt);
   const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
   const n = Math.floor(buf.length / B);
   const o = new Float32Array(n), oT = new Float32Array(n);
   const a = 1 - Math.exp(-2 * Math.PI * 150 / SR);
-  let y = 0, vor = 0, vorT = 0;
+  const su = new Float32Array(n), suT = new Float32Array(n);
+  let y = 0;
   for (let i = 0; i < n; i++) {
     let s = 0, sT = 0;
     for (let k = i * B; k < (i + 1) * B; k++) { const x = (l[k] + r[k]) / 2; y += a * (x - y); s += x * x; sT += y * y; }
-    const e = Math.sqrt(s / B), eT = Math.sqrt(sT / B);
-    o[i] = Math.max(0, e - vor); oT[i] = Math.max(0, eT - vorT);
-    vor = e; vorT = eT;
+    su[i] = s; suT[i] = sT;
   }
+  const e = glatt(su, 1, B), eT = glatt(suT, 1, B);
+  for (let i = 1; i < n; i++) { o[i] = Math.max(0, e[i] - e[i - 1]); oT[i] = Math.max(0, eT[i] - eT[i - 1]); }
   const wert = (arr, t) => { const i = Math.round(t / dt); return Math.max(arr[i - 1] || 0, arr[i] || 0, arr[i + 1] || 0); };
-  // Lage der Schläge: Versatz mit den meisten Anschlägen auf dem Raster
-  let phase = 0, best = -1;
-  for (let p = 0; p < P; p += 0.005) {
-    let s = 0;
-    for (let t = p; t < buf.duration; t += P) s += wert(o, t);
-    if (s > best) { best = s; phase = p; }
+  // Tempo (±3 % um die Schätzung) und Lage der Schläge gemeinsam über das ganze Lied verfeinern:
+  // das Raster, auf dem im Mittel die stärksten Anschläge liegen. Sonst driftet es bei langen Liedern weg.
+  let phase = 0, best = -1, P = 60 / b0;
+  const P0 = 60 / b0;
+  for (let f = 0.97; f <= 1.0301; f += 0.0005) {
+    const Pc = P0 * f;
+    for (let p = 0; p < Pc; p += 0.005) {
+      let s = 0, n = 0;
+      for (let t = p; t < buf.duration; t += Pc) { s += wert(o, t); n++; }
+      s /= n;
+      if (s > best) { best = s; phase = p; P = Pc; }
+    }
   }
+  const b = 60 / P;
   // Welcher der 4 Schläge ist die Eins?
   let eins = 0, bestT = -1;
   for (let j = 0; j < 4; j++) {
@@ -277,8 +304,9 @@ function einsatz(buf, t, fenster = 0.35) {
   const B = Math.round(SR * 0.01);
   const a0 = Math.max(0, Math.floor((t - fenster) * SR / B) - 4), a1 = Math.min(Math.floor(buf.length / B) - 1, Math.ceil((t + fenster) * SR / B));
   const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
-  const e = [];
-  for (let b = a0; b <= a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = l[k] + r[k]; s += v * v; } e.push(Math.sqrt(s / B)); }
+  const summen = [];
+  for (let b = a0; b <= a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = (l[k] || 0) + (r[k] || 0); s += v * v; } summen.push(s); }
+  const e = glatt(summen, 1, B);
   let best = -1, bt = t;
   for (let i = 4; i < e.length; i++) {
     const vor = (e[i - 1] + e[i - 2] + e[i - 3] + e[i - 4]) / 4;

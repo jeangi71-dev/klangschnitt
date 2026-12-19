@@ -15,6 +15,7 @@
   <button class="btn" id="rueck" title="Rückgängig (Strg+Z)">↶ Rückgängig</button>
   <button class="btn" id="oeffnen">📂 Öffnen</button>
   <button class="btn" id="mehrere">🗂 Mehrere Dateien</button>
+  <button class="btn" id="anleitung" title="Erklärvideo: so funktioniert das Programm">❓ Anleitung</button>
 </div>
 
 <div class="wrap" id="haupt">
@@ -160,6 +161,13 @@
       <button class="btn" id="mehrereZu">Schliessen</button>
       <button class="btn p" id="mehrereLos">Alle bearbeiten</button>
     </div>
+  </div>
+</div>
+
+<div class="modal" id="videoModal" hidden>
+  <div class="box video">
+    <div class="videokopf"><h2>So funktioniert es</h2><button class="btn" id="videoZu">✕ Schliessen</button></div>
+    <video id="video" src="hilfe/erklaervideo.mp4" controls preload="metadata"></video>
   </div>
 </div>
 

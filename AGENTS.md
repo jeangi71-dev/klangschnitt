@@ -41,3 +41,8 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - «Passend machen» schneidet auf die nächste Eins (fein auf den Anschlag ±60 ms, dann Nulldurchgang ±5 ms); Teil kürzer als ein Takt: auf Schläge. Rasterlinie hinter dem Liedende: die vorherige.
 - Testlieder haben eine betonte Eins, B mit 0,25 s Versatz (Eins bei 2,15 s); ui-passend.js prüft die Erkennung.
 - Idee für später (vom Nutzer gefragt): KI erkennt Strophe/Refrain und schlägt einen Ablauf vor.
+## Erklärvideo und genauere Takterkennung (19.12.2026, Version 1.3.1)
+- Wunsch: Erklärvideo, wie man mehrere Stücke ausschneidet, zu einem flüssigen Lied zusammensetzt, mit Ein-/Ausblenden mit oder ohne Effekt; danach «an die App anhängen».
+- Knopf «❓ Anleitung» oben spielt `renderer/hilfe/erklaervideo.mp4` (Hinweis einmal nach dem Update, nicht im Prüfmodus).
+- Video neu machen: `electron . --test-video=1 --test-js=test/video.js --test-shot=test-out/video/ende.png`, vorher `node test/video-werkzeug/lieder.cjs <ordner>` (selbst erzeugte Beispiellieder, keine fremde Musik), dann `test/video-werkzeug/video-bauen.ps1` (Sprecherin Hedda, ffmpeg). Skripte erwarten alles in test-out/video.
+- Takterkennung: Lautstärke über ein 25-ms-Fenster messen (kürzer flackert der Bass und täuscht einen falschen Takt vor), logarithmisch, Takt über 2 und 4 Schläge prüfen; danach Tempo ±3 % und Schlaglage gemeinsam über das ganze Lied verfeinern. Prüfen: `node test-out/takt-pruefen.cjs <dateien>`.

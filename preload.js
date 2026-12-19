@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const rufe = (k) => (...a) => ipcRenderer.invoke(k, ...a);
 contextBridge.exposeInMainWorld('ks', {
+  testBild: (datei) => ipcRenderer.invoke('test-bild', datei),
+  testModus: process.argv.some((a) => a.startsWith('--test-')),
   oeffnenDialog: rufe('oeffnen-dialog'),
   ordnerDialog: rufe('ordner-dialog'),
   speichernDialog: rufe('speichern-dialog'),

@@ -845,6 +845,32 @@ $('passend').addEventListener('click', () => {
   meldung(passendText(r) + ' – mit «▶ Anhören» prüfen', 4500);
   teileGeaendert();
 });
+// ---------- Anleitung (Erklärvideo) ----------
+function anleitungZeigen() {
+  pause();
+  $('videoModal').hidden = false;
+  $('video').currentTime = 0;
+  $('video').play().catch(() => {});
+}
+function anleitungZu() {
+  $('video').pause();
+  $('videoModal').hidden = true;
+}
+$('anleitung').addEventListener('click', anleitungZeigen);
+$('videoZu').addEventListener('click', anleitungZu);
+$('videoModal').addEventListener('click', (ev) => { if (ev.target === $('videoModal')) anleitungZu(); });
+// Solange das Video offen ist: Esc schliesst, andere Tasten steuern nicht das Lied
+document.addEventListener('keydown', (ev) => {
+  if ($('videoModal').hidden) return;
+  if (ev.key === 'Escape') anleitungZu();
+  ev.stopImmediatePropagation();
+}, true);
+// Einmal nach dem Update auf das Video hinweisen (nicht im Prüfmodus)
+if (!localStorage.getItem('anleitungGesehen') && !ks.testModus) {
+  localStorage.setItem('anleitungGesehen', 'ja');
+  setTimeout(() => meldung('Neu: Erklärvideo – oben auf «❓ Anleitung» klicken', 7000), 1200);
+}
+
 $('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';
 $('rasterAn').checked = localStorage.getItem('rasterAn') !== 'nein';
 $('rasterAn').addEventListener('change', () => { localStorage.setItem('rasterAn', rasterAn() ? 'ja' : 'nein'); alles(); });

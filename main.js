@@ -10,7 +10,7 @@ const FFMPEG = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked')
 
 const argv = process.argv.slice(1);
 const flag = (n) => { const a = argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : null; };
-const TEST = !!flag('test-js') || !!flag('test-shot');
+const TEST = !!flag('test-js') || !!flag('test-shot') || !!flag('test-video');
 if (process.env.KLANGSCHNITT_TEST || TEST) app.setPath('userData', path.join(app.getPath('temp'), 'klangschnitt-test'));
 
 let win = null;
@@ -30,16 +30,21 @@ app.on('second-instance', (_e, args) => {
 
 function fenster() {
   win = new BrowserWindow({
-    width: 1280, height: 960, minWidth: 1000, minHeight: 760,
+    width: flag('test-video') ? 1600 : 1280, height: flag('test-video') ? 900 : 960, useContentSize: !!flag('test-video'), minWidth: 1000, minHeight: 760,
     backgroundColor: '#14161b', title: 'Nicole schneidet den Song', show: !flag('test-shot'),
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+    webPreferences: { additionalArguments: TEST ? ['--test-modus'] : [], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.removeMenu();
   // Auf kleineren Bildschirmen das ganze Fenster nutzen, damit die Teile-Leiste Platz hat
   if (!flag('test-shot') && screen.getPrimaryDisplay().workAreaSize.height < 1000) win.maximize();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Erklärvideo: Bilder aus dem Programm aufnehmen (nur im Prüfmodus)
+  if (flag('test-video')) {
+    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(0.8));
+    ipcMain.handle('test-bild', async (_e, datei) => { const b = await win.webContents.capturePage(); fs.writeFileSync(datei, b.toPNG()); return b.getSize(); });
+  }
   win.webContents.on('did-finish-load', async () => {
     if (offeneDatei) win.webContents.send('datei-oeffnen', offeneDatei);
     const js = flag('test-js');

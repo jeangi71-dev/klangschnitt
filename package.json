@@ -1,7 +1,7 @@
 {
   "name": "klangschnitt",
   "productName": "Nicole schneidet den Song",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Musik schneiden, ein- und ausblenden, LautstÃƒÂ¤rke, Tempo und Effekte Ã¢â‚¬â€œ einfach und ÃƒÂ¼bersichtlich.",
   "author": "Nicole schneidet den Song",
   "main": "main.js",
