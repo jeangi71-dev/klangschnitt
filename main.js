@@ -175,8 +175,8 @@ ipcMain.handle('gestreckt', (_e, dateien, tempo, teile, uebergang) => {
   if (!teile || !teile.length) return pcm(datei, tempo);
   // Zusammengesetzte Teile, gleiche Rechnung wie beim Speichern, dann gestreckt
   const b = basis({ teile, uebergang });
-  const graph = [...b.zeilen, `[roh]${TEMPO(tempo)},aresample=44100[aus]`].join(';');
-  return lauf(['-hide_banner', '-loglevel', 'error', ...eingaben([].concat(dateien), { teile }), '-filter_complex', graph, '-map', '[aus]', '-ac', '2', '-ar', '44100', '-f', 's16le', 'pipe:1'], { roh: true });
+  const graph = [...b.zeilen, `[roh]${Math.abs(tempo - 1) > 0.001 ? TEMPO(tempo) : 'anull'},aresample=44100[aus]`].join(';');
+  return lauf(['-hide_banner', '-loglevel', 'error', ...eingaben([].concat(dateien), { teile, uebergang }), '-filter_complex', graph, '-map', '[aus]', '-ac', '2', '-ar', '44100', '-f', 's16le', 'pipe:1'], { roh: true });
 });
 ipcMain.handle('speichern', (e, quelle, ziel, einst, format) =>
   speichern(quelle, ziel, einst, format, (p) => e.sender.send('fortschritt', p)));

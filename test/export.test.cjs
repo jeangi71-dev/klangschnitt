@@ -59,11 +59,12 @@ if (!baueFilter(basis).graph.includes('[aus]')) fehler++;
 const liedB = path.join(out, 'testlied-b.mp3');
 execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
   'aevalsrc=0.4*sin(2*PI*523*t)*(0.5+0.5*sin(2*PI*4*t)):s=44100:d=30', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', liedB]);
-const { uebergangDauer, messwerte } = require('../filter');
+const { uebergangDauer, messwerte, teilPlan } = require('../filter');
 const teilFaelle = [
   { name: 'Teile ein Lied, umgestellt', teile: [{ s: 0, q: 20, z: 30 }, { s: 0, q: 5, z: 12 }, { s: 0, q: 20, z: 30 }], quellen: [quelle], ueb: 0.5 },
   { name: 'Teile zwei Lieder', teile: [{ s: 0, q: 2, z: 15 }, { s: 1, q: 5, z: 12 }, { s: 0, q: 15, z: 42 }], quellen: [quelle, liedB], ueb: 1 },
   { name: 'Teile mit Lautstärke je Teil', teile: [{ s: 0, q: 5, z: 15, g: -4 }, { s: 1, q: 3, z: 10, g: 6.5 }], quellen: [quelle, liedB], ueb: 0.5 },
+  { name: 'Teile mit eigenem Tempo je Teil', teile: [{ s: 0, q: 5, z: 15 }, { s: 1, q: 3, z: 15, f: 1.2 }, { s: 0, q: 20, z: 30 }], quellen: [quelle, liedB], ueb: 0.5 },
   { name: 'Teile zwei Lieder hart + Tempo', teile: [{ s: 1, q: 0, z: 4 }, { s: 0, q: 10, z: 20 }], quellen: [quelle, liedB], ueb: 0.01, tempo: 1.2 },
 ];
 for (const f of teilFaelle) {
@@ -72,11 +73,17 @@ for (const f of teilFaelle) {
   const { args, dauer } = ffmpegArgs(f.quellen, ziel, e, 'mp3');
   const r = spawnSync(FF, ['-loglevel', 'error', ...args], { encoding: 'utf8' });
   if (r.status !== 0) { console.log('✗', f.name, r.stderr.slice(-400)); fehler++; continue; }
-  const roh = f.teile.reduce((s, t) => s + t.z - t.q, 0) - (f.teile.length - 1) * uebergangDauer(f.teile, f.ueb);
+  const roh = teilPlan(f.teile, f.ueb).laenge;
   const m = messen(ziel);
   const ok = Math.abs(m.dauer - dauer) < 0.6 && Math.abs(dauer - roh / (f.tempo || 1)) < 0.01;
   if (!ok) fehler++;
   console.log(ok ? '✓' : '✗', f.name.padEnd(32), `Länge ${m.dauer.toFixed(2)} s (erwartet ${dauer.toFixed(2)})`);
+}
+
+// Lieder mit deutlichem Takt für den Bedienungstest (120 und 100 Schläge pro Minute, B mit Stille am Ende)
+for (const [name, takt, dauer] of [['takt-120.mp3', 0.5, 40], ['takt-100.mp3', 0.6, 30]]) {
+  execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+    `aevalsrc=0.7*sin(2*PI*55*t)*exp(-25*mod(t\\,${takt}))+0.15*sin(2*PI*330*t)*lt(t\\,${dauer - 3}):s=44100:d=${dauer}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', path.join(out, name)]);
 }
 
 // Normalisieren in zwei Durchgängen (wie beim Speichern im Programm)

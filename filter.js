@@ -62,17 +62,37 @@ function effekt(name, label, aus, laenge, seite, tag) {
  *      einblenden, ausblenden, effektAnfang, effektEnde, angleichen }
  * Gibt { graph, dauer } zurück; Ausgang heisst [aus].
  */
+// Länge eines Teils im Ergebnis (f = eigenes Tempo des Teils, zum Angleichen an Lied A)
+const teilLaenge = (t) => (t.z - t.q) / (t.f || 1);
+
 // Übergangslänge zwischen Teilen: höchstens die Hälfte des kürzesten Teils
 function uebergangDauer(teile, x) {
   if (!teile || teile.length < 2) return 0;
-  const kuerzest = Math.min(...teile.map((t) => t.z - t.q));
+  const kuerzest = Math.min(...teile.map(teilLaenge));
   return Math.max(0.01, Math.min(x || 0.01, kuerzest / 2));
 }
 
 /**
- * Rohton vor Tempo und Blenden: entweder start…ende oder die Teile e.teile ([{s, q, z}])
+ * Plan der Teile: Der Übergang liegt mittig auf dem Schnitt. Jeder Teil wird dafür um d/2
+ * vorne und hinten verlängert (qa…za), so bleibt der Takt am Schnitt erhalten und das
+ * Ergebnis ist genau so lang wie die Summe der Teile (keine Lücke, nichts verschluckt).
+ */
+function teilPlan(teile, x) {
+  const d = uebergangDauer(teile, x);
+  const n = teile.length;
+  const plan = teile.map((t, i) => {
+    const f = t.f || 1;
+    const qa = Math.max(0, t.q - (i > 0 ? (d / 2) * f : 0));
+    const za = t.z + (i < n - 1 ? (d / 2) * f : 0);
+    return { ...t, f, qa, za, l: (za - qa) / f };
+  });
+  return { d, teile: plan, laenge: plan.reduce((s, t) => s + t.l, 0) - (n - 1) * d };
+}
+
+/**
+ * Rohton vor Tempo und Blenden: entweder start…ende oder die Teile e.teile ([{s, q, z, f, g}])
  * in ihrer Reihenfolge, mit weichem Übergang e.uebergang (s). s = Nummer der Eingangsdatei
- * (mehrere Lieder möglich). Ausgang [roh].
+ * (mehrere Lieder möglich), f = Tempo des Teils, g = Lautstärke des Teils in dB. Ausgang [roh].
  */
 function basis(e) {
   const vor = (k) => `[${k}:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=${SR}`;
@@ -84,22 +104,22 @@ function basis(e) {
   }
   const n = teile.length;
   const zeilen = [];
+  const p = teilPlan(teile, e.uebergang);
   // Jeder Teil ist ein eigener Eingang (siehe eingaben: -ss/-t schon beim Lesen).
   // Nicht mit asplit arbeiten: asplit + acrossfade blieb in ffmpeg stehen (19.12.2026).
-  teile.forEach((t, i) => zeilen.push(`${vor(i)},atrim=end=${zahl(t.z - t.q)},asetpts=PTS-STARTPTS${t.g ? `,volume=${zahl(t.g, 2)}dB` : ''}[t${i}]`));
+  p.teile.forEach((t, i) => zeilen.push(`${vor(i)},atrim=end=${zahl(t.za - t.qa)},asetpts=PTS-STARTPTS`
+    + `${Math.abs(t.f - 1) > 0.0005 ? ',' + TEMPO(t.f) : ''}${t.g ? `,volume=${zahl(t.g, 2)}dB` : ''}[t${i}]`));
   if (n === 1) {
     zeilen.push('[t0]anull[roh]');
-    return { zeilen, laenge: teile[0].z - teile[0].q };
+    return { zeilen, laenge: p.laenge };
   }
-  const d = uebergangDauer(teile, e.uebergang);
   let vorher = 't0';
   for (let i = 1; i < n; i++) {
     const aus = i === n - 1 ? 'roh' : `x${i}`;
-    zeilen.push(`[${vorher}][t${i}]acrossfade=d=${zahl(d)}:c1=qsin:c2=qsin[${aus}]`);
+    zeilen.push(`[${vorher}][t${i}]acrossfade=d=${zahl(p.d)}:c1=qsin:c2=qsin[${aus}]`);
     vorher = aus;
   }
-  const summe = teile.reduce((s, t) => s + (t.z - t.q), 0);
-  return { zeilen, laenge: summe - (n - 1) * d };
+  return { zeilen, laenge: p.laenge };
 }
 
 // Gewählter Standard: 'aus', '-14', '-16', '-23', '-9' oder 'spitze' (alt: angleichen = -14)
@@ -229,7 +249,7 @@ function eingaben(eingang, e) {
   const liste = Array.isArray(eingang) ? eingang : [eingang];
   const teile = (e.teile || []).filter((t) => t.z - t.q > 0.05);
   if (!teile.length) return liste.flatMap((d) => ['-i', d]);
-  return teile.flatMap((t) => ['-ss', zahl(t.q), '-t', zahl(t.z - t.q + 0.05), '-i', liste[t.s || 0] || liste[0]]);
+  return teilPlan(teile, e.uebergang).teile.flatMap((t) => ['-ss', zahl(t.qa), '-t', zahl(t.za - t.qa + 0.05), '-i', liste[t.s || 0] || liste[0]]);
 }
 
 // eingang: eine Datei oder eine Liste (erstes Lied = Nummer 0, liefert Titelangaben und Bild)
@@ -242,4 +262,4 @@ function ffmpegArgs(eingang, ausgang, e, format, mitBild = true) {
   return { args, dauer };
 }
 
-module.exports = { eingaben, messwerte, normModus, baueFilter, basis, uebergangDauer, ffmpegArgs, FORMATE, effektLaenge, NACHKLANG, TEMPO };
+module.exports = { teilPlan, teilLaenge, eingaben, messwerte, normModus, baueFilter, basis, uebergangDauer, ffmpegArgs, FORMATE, effektLaenge, NACHKLANG, TEMPO };

@@ -118,17 +118,36 @@ function angleichDb(buf, start, ende, ziel = '-14') {
 const qsin = (x) => Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, x)));
 
 // Gleiche Regel wie filter.js: höchstens die Hälfte des kürzesten Teils
+// Gleiche Rechnung wie filter.js (teilLaenge, uebergangDauer, teilPlan)
+const teilLaenge = (t) => (t.z - t.q) / (t.f || 1);
 function uebergangDauer(teile, x) {
   if (!teile || teile.length < 2) return 0;
-  const kuerzest = Math.min(...teile.map((t) => t.z - t.q));
+  const kuerzest = Math.min(...teile.map(teilLaenge));
   return Math.max(0.01, Math.min(x || 0.01, kuerzest / 2));
 }
-
-// Teile in ihrer Reihenfolge aneinanderhängen, mit weichem Übergang (wie acrossfade in ffmpeg)
-function zusammensetzen(ctx, buf, teile, x) {
+// Übergang mittig auf dem Schnitt: jeder Teil um d/2 vorne und hinten verlängert
+function teilPlan(teile, x) {
   const d = uebergangDauer(teile, x);
-  const dS = Math.round(d * SR);
-  const laengen = teile.map((t) => Math.max(1, Math.round((t.z - t.q) * SR)));
+  const n = teile.length;
+  const plan = teile.map((t, i) => {
+    const f = t.f || 1;
+    const qa = Math.max(0, t.q - (i > 0 ? (d / 2) * f : 0));
+    const za = t.z + (i < n - 1 ? (d / 2) * f : 0);
+    return { ...t, f, qa, za, l: (za - qa) / f };
+  });
+  // Anfang jedes Teils im Ergebnis = Stelle seines Schnitts q
+  const an = [];
+  let pos = 0;
+  plan.forEach((t, i) => { an.push(pos + (t.q - t.qa) / t.f); pos += t.l - d; });
+  return { d, teile: plan, an, laenge: plan.reduce((s, t) => s + t.l, 0) - (n - 1) * d };
+}
+
+// Teile in ihrer Reihenfolge aneinanderhängen, mit weichem Übergang (wie acrossfade in ffmpeg).
+// Nur für Teile ohne eigenes Tempo; mit Tempo rechnet ffmpeg (Rubber Band) im Hauptprozess.
+function zusammensetzen(ctx, buf, teile, x) {
+  const p = teilPlan(teile, x);
+  const dS = Math.round(p.d * SR);
+  const laengen = p.teile.map((t) => Math.max(1, Math.round((t.za - t.qa) * SR)));
   const total = laengen.reduce((s, n) => s + n, 0) - (teile.length - 1) * dS;
   const out = ctx.createBuffer(2, Math.max(1, total), SR);
   // buf: ein Lied oder eine Liste von Liedern (Teil.s = Nummer des Lieds)
@@ -136,9 +155,9 @@ function zusammensetzen(ctx, buf, teile, x) {
   for (let ch = 0; ch < 2; ch++) {
     const o = out.getChannelData(ch);
     let pos = 0;
-    teile.forEach((t, i) => {
-      const q = liste[t.s || 0].getChannelData(ch);
-      const a = Math.round(t.q * SR);
+    p.teile.forEach((t, i) => {
+      const q = liste[t.s || 0].getChannelData(Math.min(ch, liste[t.s || 0].numberOfChannels - 1));
+      const a = Math.round(t.qa * SR);
       const n = laengen[i];
       const f = Math.pow(10, (t.g || 0) / 20);
       const ein = i > 0 ? dS : 0;
@@ -156,6 +175,50 @@ function zusammensetzen(ctx, buf, teile, x) {
   return out;
 }
 
+// Tempo eines Lieds in Schlägen pro Minute (60–180), aus der Mitte des Lieds (bis 60 s).
+// 0 = kein deutlicher Takt erkennbar.
+function bpm(buf) {
+  const B = Math.round(SR * 0.005);
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const alle = Math.floor(buf.length / B);
+  const a0 = Math.max(0, Math.floor(alle / 2 - 6000)), a1 = Math.min(alle, a0 + 12000);
+  const e = new Float32Array(a1 - a0);
+  for (let b = a0; b < a1; b++) { let s = 0; for (let k = b * B; k < (b + 1) * B; k++) { const v = l[k] + r[k]; s += v * v; } e[b - a0] = Math.sqrt(s / B); }
+  // Anstiege der Lautstärke (Einsätze)
+  const o = new Float32Array(e.length);
+  let mittel = 0;
+  for (let i = 1; i < e.length; i++) { o[i] = Math.max(0, e[i] - e[i - 1]); mittel += o[i]; }
+  mittel /= o.length;
+  if (mittel < 1e-5) return 0;
+  for (let i = 0; i < o.length; i++) o[i] -= mittel;
+  const lagMin = Math.round(60 / 180 / 0.005), lagMax = Math.round(60 / 60 / 0.005);
+  const ac = new Float32Array(lagMax + 2);
+  for (let lag = lagMin - 1; lag <= lagMax + 1; lag++) { let s = 0; for (let i = 0; i + lag < o.length; i++) s += o[i] * o[i + lag]; ac[lag] = s / (o.length - lag); }
+  // Leicht bevorzugt um 120 Schläge pro Minute (übliche Musik)
+  let best = -Infinity, bl = 0;
+  for (let lag = lagMin; lag <= lagMax; lag++) {
+    const bpmHier = 60 / (lag * 0.005);
+    const w = ac[lag] * (1 - 0.15 * Math.abs(Math.log2(bpmHier / 120)));
+    if (w > best) { best = w; bl = lag; }
+  }
+  if (best <= 0) return 0;
+  // Genauer zwischen den Stufen (Parabel)
+  const y0 = ac[bl - 1], y1 = ac[bl], y2 = ac[bl + 1];
+  const k = y0 - 2 * y1 + y2 !== 0 ? 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2) : 0;
+  return 60 / ((bl + Math.max(-0.5, Math.min(0.5, k))) * 0.005);
+}
+
+// Stille am Rand eines Teils wegschneiden (unter −45 dBFS), damit keine Lücke entsteht
+function stilleRand(buf, q, z) {
+  const B = Math.round(SR * 0.01), grenze = Math.pow(10, -45 / 20);
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const laut = (b) => { let m = 0; for (let k = b * B; k < (b + 1) * B && k < l.length; k++) m = Math.max(m, Math.abs(l[k]), Math.abs(r[k])); return m > grenze; };
+  let a = Math.floor(q * SR / B), e = Math.ceil(z * SR / B) - 1;
+  while (a < e && !laut(a)) a++;
+  while (e > a && !laut(e)) e--;
+  const q2 = Math.max(q, a * B / SR - 0.02), z2 = Math.min(z, (e + 1) * B / SR + 0.02);
+  return z2 - q2 > 0.3 ? [q2, z2] : [q, z];
+}
 // Nächster Schlag (stärkster Einsatz) um die Zeit t, höchstens ±fenster s entfernt.
 // Ergebnis liegt 10 ms vor dem Einsatz, damit der Anschlag ganz drin bleibt.
 function einsatz(buf, t, fenster = 0.35) {
@@ -350,4 +413,4 @@ class Spieler {
   }
 }
 
-window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, spitzen };
+window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, spitzen };

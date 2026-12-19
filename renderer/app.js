@@ -13,24 +13,16 @@ let kopfA = 0;        // Abspielposition in den zusammengesetzten Teilen (s, vor
 let arr = null;       // zusammengesetzte Teile als AudioBuffer (Tempo 100 %)
 let arrSchluessel = '';
 const hatTeile = () => E.teile.length > 0;
-const teilSchluessel = () => JSON.stringify([E.teile.map((t) => [t.s || 0, t.q, t.z, t.g || 0]), E.uebergang]);
+const teilSchluessel = () => JSON.stringify([E.teile.map((t) => [t.s || 0, t.q, t.z, t.g || 0, t.f || 1]), E.uebergang]);
+// Muss ffmpeg rechnen? (Tempo oder ein Teil mit eigenem Tempo)
+const mussStrecken = () => E.tempo !== 1 || E.teile.some((t) => Math.abs((t.f || 1) - 1) > 0.0005);
 // Anfang jedes Teils im Ergebnis (s, vor dem Tempo)
-function teilAnfaenge() {
-  const d = Ton.uebergangDauer(E.teile, E.uebergang);
-  const r = [];
-  let p = 0;
-  for (const t of E.teile) { r.push(p); p += (t.z - t.q) - d; }
-  return r;
-}
-const rohLaenge = () => {
-  if (!hatTeile()) return E.ende - E.start;
-  const d = Ton.uebergangDauer(E.teile, E.uebergang);
-  return E.teile.reduce((s, t) => s + (t.z - t.q), 0) - (E.teile.length - 1) * d;
-};
+const teilAnfaenge = () => Ton.teilPlan(E.teile, E.uebergang).an;
+const rohLaenge = () => (hatTeile() ? Ton.teilPlan(E.teile, E.uebergang).laenge : E.ende - E.start);
 // Stelle im Ergebnis → Stelle in der Originaldatei
 function quelleVon(a) {
   const an = teilAnfaenge();
-  for (let i = E.teile.length - 1; i >= 0; i--) if (a >= an[i]) return Math.min(E.teile[i].z, E.teile[i].q + (a - an[i]));
+  for (let i = E.teile.length - 1; i >= 0; i--) if (a >= an[i]) return Math.min(E.teile[i].z, E.teile[i].q + (a - an[i]) * (E.teile[i].f || 1));
   return E.teile[0] ? E.teile[0].q : 0;
 }
 function arrAktuell() {
@@ -107,6 +99,7 @@ async function laden(pfad) {
     orig = buf;
     datei = { pfad: r.pfad, name: r.name, dauer: buf.duration, kbit: r.kbit };
     gestreckt.clear();
+    bpmCache.clear();
     verlauf.length = 0;
     $('rueck').disabled = true;
     const tempoAlt = E.tempo;
@@ -142,7 +135,7 @@ const kurz = (e) => String(e && e.message || e).replace(/^Error invoking remote 
 const streckSchluessel = () => E.tempo + (hatTeile() ? '|' + teilSchluessel() : '');
 function tempoVorbereiten() {
   const k = streckSchluessel();
-  if (!datei || E.tempo === 1 || gestreckt.has(k)) return Promise.resolve();
+  if (!datei || !mussStrecken() || gestreckt.has(k)) return Promise.resolve();
   const t = E.tempo;
   const pfad = datei.pfad;
   if (rechnet && rechnet.k === k) return rechnet.p;
@@ -158,20 +151,20 @@ function tempoVorbereiten() {
 function zeigeRechnen() {
   const an = !!rechnet && rechnet.k === streckSchluessel();
   $('laedt').hidden = !an;
-  if (an) $('laedtText').textContent = `Tempo ${Math.round(E.tempo * 100)} % wird in Studioqualität berechnet …`;
+  if (an) $('laedtText').textContent = E.tempo !== 1 ? `Tempo ${Math.round(E.tempo * 100)} % wird in Studioqualität berechnet …` : 'Teile werden im Takt angeglichen …';
 }
 
 // ---------- Abspielen ----------
 async function spielen(abX) {
   if (!orig) return;
   const k = streckSchluessel();
-  if (E.tempo !== 1 && !gestreckt.has(k)) {
+  if (mussStrecken() && !gestreckt.has(k)) {
     await tempoVorbereiten();
     if (!gestreckt.has(k) || k !== streckSchluessel()) return;
   }
   arrAktuell();
   // Quelle: ganzes Lied (mit Anfang/Ende) oder die zusammengesetzten Teile (ab 0)
-  const puffer = E.tempo !== 1 ? gestreckt.get(k) : hatTeile() ? arr : orig;
+  const puffer = mussStrecken() ? gestreckt.get(k) : hatTeile() ? arr : orig;
   const bereich = hatTeile() ? { start: 0, ende: rohLaenge() } : { start: E.start, ende: E.ende };
   if (abX === undefined) abX = Math.max(0, ausgabeZeit());
   if (abX >= dauerNeu() - 0.05) abX = 0;
@@ -257,7 +250,7 @@ function kopfQuelle() {
   if (!hatTeile()) return { s: 0, t: kopf };
   const an = teilAnfaenge();
   for (let i = E.teile.length - 1; i >= 0; i--) {
-    if (kopfA >= an[i]) { const t = E.teile[i]; return { s: t.s || 0, t: Math.min(t.z, t.q + (kopfA - an[i])), i }; }
+    if (kopfA >= an[i]) { const t = E.teile[i]; return { s: t.s || 0, t: Math.min(t.z, t.q + (kopfA - an[i]) * (t.f || 1)), i }; }
   }
   return { s: 0, t: 0, i: 0 };
 }
@@ -442,7 +435,7 @@ cv.addEventListener('pointerup', (ev) => {
     } else {
       const an = teilAnfaenge();
       const i = E.teile.findIndex((p) => (p.s || 0) === aktiv && t >= p.q && t <= p.z);
-      if (i >= 0) { kopfA = an[i] + (t - E.teile[i].q); if (ton.laeuft) spielen(); }
+      if (i >= 0) { kopfA = an[i] + (t - E.teile[i].q) / (E.teile[i].f || 1); if (ton.laeuft) spielen(); }
       kopf = t;
     }
   }
@@ -479,8 +472,8 @@ function streifenLayout(w) {
   const teile = hatTeile() ? E.teile : (orig ? [{ s: 0, q: E.start, z: E.ende, nr: 0, ganz: true }] : []);
   const frei = w - ABLAGE - 8;
   const luecke = 10;
-  const summe = teile.reduce((s, t) => s + (t.z - t.q), 0) || 1;
-  let breiten = teile.map((t) => Math.max(60, ((t.z - t.q) / summe) * (frei - luecke * teile.length)));
+  const summe = teile.reduce((s, t) => s + Ton.teilLaenge(t), 0) || 1;
+  let breiten = teile.map((t) => Math.max(60, (Ton.teilLaenge(t) / summe) * (frei - luecke * teile.length)));
   const gesamt = breiten.reduce((s, b) => s + b, 0) + luecke * teile.length;
   if (gesamt > frei) { const f = (frei - luecke * teile.length) / breiten.reduce((s, b) => s + b, 0); breiten = breiten.map((b) => b * f); }
   let x = 4;
@@ -533,7 +526,7 @@ function streifenZeichnen() {
     let k = 0;
     for (let i = an.length - 1; i >= 0; i--) if (a >= an[i]) { k = i; break; }
     const t = r[k].t;
-    const anteil = Math.max(0, Math.min(1, (a - an[k]) / (t.z - t.q)));
+    const anteil = Math.max(0, Math.min(1, (a - an[k]) / Ton.teilLaenge(t)));
     if (gesamt > 0) { sg.fillStyle = '#ffffff'; sg.fillRect(r[k].x + 6 + anteil * (r[k].b - 6) - 1, 4, 2, h - 8); }
   }
 }
@@ -564,7 +557,7 @@ function teilZeichnen(t, x, b, h, gewaehlt, mehrere) {
     sg.fillStyle = c; sg.beginPath(); sg.roundRect(x + 7, 11, tw, 18, 5); sg.fill();
     sg.fillStyle = '#14161b'; sg.fillText(text, x + 13, 24);
     sg.font = '11px Segoe UI'; sg.fillStyle = '#e8eaf0';
-    const dauer = zeit(t.z - t.q);
+    const dauer = zeit(Ton.teilLaenge(t)) + (Math.abs((t.f || 1) - 1) > 0.0005 ? `  ♩ ${Math.round(t.f * 100)} %` : '');
     if (b > tw + sg.measureText(dauer).width + 24) sg.fillText(dauer, x + tw + 13, 24);
   }
 }
@@ -646,7 +639,7 @@ function waehlen(i) {
 function teileGeaendert() {
   vorlageAufEigene();
   if (hatTeile()) kopfA = Math.min(kopfA, Math.max(0, rohLaenge() - 0.05));
-  if (E.tempo !== 1) { pause(); tempoVorbereiten(); }
+  if (mussStrecken()) { pause(); tempoVorbereiten(); }
   alles();
   neuStarten();
 }
@@ -662,12 +655,15 @@ $('alsTeil').addEventListener('click', () => {
   merken();
   const neu = E.marken.map(alsTeilVon);
   // Teile aus einem anderen Lied werden ins ganze Hauptlied eingefügt
-  if (!hatTeile() && neu.some((t) => t.s !== 0)) E.teile = [ganzAlsTeil()];
+  const dazu = [...neu];
+  if (!hatTeile() && neu.some((t) => t.s !== 0)) { E.teile = [ganzAlsTeil()]; dazu.push(E.teile[0]); }
   const nach = wahl >= 0 && wahl < E.teile.length ? wahl + 1 : E.teile.length;
   E.teile.splice(nach, 0, ...neu);
   wahl = nach + neu.length - 1;
   E.marken = [];
-  meldung(neu.length === 1 ? 'Teil angefügt – ziehe ihn in der Leiste an die richtige Stelle' : `${neu.length} Teile angefügt`);
+  const text = neu.length === 1 ? 'Teil angefügt' : `${neu.length} Teile angefügt`;
+  if (autoPassend() && E.teile.length > 1) meldung(`${text} · ${passendText(passendMachen(dazu))}`, 4500);
+  else meldung(neu.length === 1 ? 'Teil angefügt – ziehe ihn in der Leiste an die richtige Stelle' : text);
   teileGeaendert();
 });
 $('behalten').addEventListener('click', () => {
@@ -676,6 +672,7 @@ $('behalten').addEventListener('click', () => {
   E.teile = markenSortiert().map(alsTeilVon);
   E.marken = [];
   wahl = -1; kopfA = 0;
+  if (autoPassend() && E.teile.length > 1) meldung(passendText(passendMachen()), 4500);
   teileGeaendert();
 });
 $('ausschneiden').addEventListener('click', () => {
@@ -736,31 +733,71 @@ $('uebergangHoeren').addEventListener('click', () => {
   kopfA = x;
   spielen(x / E.tempo);
 });
-// Helfer: Schnitte auf den nächsten Schlag (Einsatz) setzen, damit der Rhythmus durchläuft
-$('einrasten').addEventListener('click', () => {
-  if (!hatTeile()) return;
-  merken();
-  let n = 0;
-  for (const t of E.teile) {
+// ---------- Passend machen: aus den Teilen soll ein durchgehendes Lied werden ----------
+// Keine Stille an den Schnitten, Schnitte auf dem Takt, Tempo wie Lied A (Tonhöhe bleibt),
+// alle Teile gleich laut. Übergänge liegen mittig auf dem Schnitt (Ton.teilPlan).
+const bpmCache = new Map();
+function liedBpm(s) {
+  const q = quellen[s];
+  if (!bpmCache.has(q.pfad)) bpmCache.set(q.pfad, Ton.bpm(q.buf));
+  return bpmCache.get(q.pfad);
+}
+const autoPassend = () => $('autoPassend').checked;
+function passendMachen(neu) {
+  const teile = E.teile;
+  const ziel = new Set(neu || teile);
+  const grund = liedBpm(0);
+  const naht = (a, b) => a && b && (a.s || 0) === (b.s || 0) && Math.abs(a.z - b.q) < 0.02 && (a.f || 1) === (b.f || 1);
+  const r = { takt: 0, tempo: [], laut: 0 };
+  teile.forEach((t, i) => {
+    const vor = teile[i - 1], nach = teile[i + 1];
     const buf = quellen[t.s || 0].buf;
-    const q = Ton.einsatz(buf, t.q), z = Ton.einsatz(buf, t.z);
-    if (z - q > 0.3) { if (Math.abs(q - t.q) > 0.005 || Math.abs(z - t.z) > 0.005) n++; t.q = q; t.z = z; }
+    // Tempo an Lied A angleichen (nur deutliche Takte, höchstens ±20 %)
+    if (ziel.has(t)) {
+      t.f = 1;
+      const b = (t.s || 0) !== 0 && grund ? liedBpm(t.s) : 0;
+      if (b) {
+        let f = grund / b;
+        while (f > 1.41) f /= 2;
+        while (f < 0.71) f *= 2;
+        if (f > 0.8 && f < 1.25 && Math.abs(f - 1) > 0.01) { t.f = Math.round(f * 1000) / 1000; r.tempo.push(Math.round(f * 100)); }
+      }
+    }
+    let q = t.q, z = t.z;
+    const vorne = i > 0 && !naht(vor, t) && (ziel.has(t) || ziel.has(vor));
+    const hinten = i < teile.length - 1 && !naht(t, nach) && (ziel.has(t) || ziel.has(nach));
+    if (ziel.has(t)) {
+      const [q2, z2] = Ton.stilleRand(buf, q, z);
+      if (vorne) q = q2;
+      if (hinten) z = z2;
+    }
+    if (vorne) q = Ton.einsatz(buf, q);
+    if (hinten) z = Ton.einsatz(buf, z);
+    if (z - q > 0.3 && (Math.abs(q - t.q) > 0.005 || Math.abs(z - t.z) > 0.005)) { r.takt++; t.q = q; t.z = z; }
+  });
+  // Lautstärke: alle so laut wie Teil 1
+  if (teile.length > 1) {
+    const laut = (t) => Ton.angleichDb(quellen[t.s || 0].buf, t.q, t.z, '-14');
+    const z0 = laut(teile[0]);
+    for (const t of teile) { t.g = Math.round(Math.max(-12, Math.min(12, laut(t) - z0)) * 10) / 10; r.laut = Math.max(r.laut, Math.abs(t.g)); }
   }
-  meldung(n ? `${n} ${n === 1 ? 'Teil' : 'Teile'} auf den Takt gesetzt – mit «▶ Übergang» anhören` : 'Die Schnitte liegen schon auf dem Takt');
-  teileGeaendert();
-});
-// Helfer: alle Teile gleich laut wie der erste Teil
-$('teileLaut').addEventListener('click', () => {
+  return r;
+}
+function passendText(r) {
+  const teile = ['Übergänge auf dem Takt'];
+  if (r.tempo.length) teile.push(`Tempo angeglichen (${r.tempo.map((x) => x + ' %').join(', ')})`);
+  if (r.laut >= 0.5) teile.push('gleich laut');
+  return teile.join(' · ');
+}
+$('passend').addEventListener('click', () => {
   if (!hatTeile()) return;
   merken();
-  const laut = (t) => Ton.angleichDb(quellen[t.s || 0].buf, t.q, t.z, '-14');
-  const ziel = laut(E.teile[0]);
-  for (const t of E.teile) t.g = Math.round(Math.max(-12, Math.min(12, laut(t) - ziel)) * 10) / 10;
-  const max = Math.max(...E.teile.map((t) => Math.abs(t.g)));
-  meldung(max < 0.5 ? 'Die Teile sind schon gleich laut' : `Lautstärke angeglichen (bis ${max.toFixed(1).replace('.', ',')} dB)`);
+  const r = passendMachen();
+  meldung(passendText(r) + ' – mit «▶ Anhören» prüfen', 4500);
   teileGeaendert();
 });
-$('doppeln').addEventListener('click', () => {
+$('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';
+$('autoPassend').addEventListener('change', () => localStorage.setItem('autoPassend', autoPassend() ? 'ja' : 'nein'));$('doppeln').addEventListener('click', () => {
   if (!hatTeile() || wahl < 0) return;
   merken();
   E.teile.splice(wahl + 1, 0, { ...E.teile[wahl] });
@@ -821,8 +858,7 @@ function alles() {
   for (const id of ['alsTeil', 'ausschneiden', 'behalten', 'markWeg']) $(id).disabled = !mk;
   for (const id of ['doppeln', 'entfernen']) $(id).disabled = !hatTeile() || wahl < 0;
   $('aufloesen').disabled = !hatTeile();
-  $('einrasten').disabled = !hatTeile();
-  $('teileLaut').disabled = !hatTeile() || E.teile.length < 2;
+  $('passend').disabled = !hatTeile() || E.teile.length < 2;
   const gt = hatTeile() && wahl >= 0 ? E.teile[wahl] : null;
   $('randzeile').style.visibility = gt ? 'visible' : 'hidden';
   const fein = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0').replace('.', ',')}`;
@@ -936,7 +972,7 @@ function schneiden(art, still) {
   if (hatTeile()) { E.teile = []; wahl = -1; }
   aktiv = 0; welle = null;
   kopf = E.start;
-  if (E.tempo !== 1) tempoVorbereiten();
+  if (mussStrecken()) tempoVorbereiten();
   if (!still) { alles(); neuStarten(); }
 }
 
@@ -1161,4 +1197,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, waehlen, liedBpm, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };

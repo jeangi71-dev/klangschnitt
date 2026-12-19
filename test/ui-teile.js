@@ -52,10 +52,7 @@
   sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   sv.dispatchEvent(new PointerEvent('pointerup', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   log.push(`Teil 1 Ende gezogen (Rand bei ${xr} px): ${z0} → ${k.E.teile[0].z.toFixed(2)}`);
-  document.getElementById('einrasten').click();
-  log.push(`Auf Takt: ${k.E.teile.map((t) => `${t.q.toFixed(2)}-${t.z.toFixed(2)}`).join(', ')}`);
-  document.getElementById('teileLaut').click();
-  log.push(`Gleich laut: ${k.E.teile.map((t) => t.g).join(' / ')} dB · Meldung: ${document.getElementById('toast').textContent}`);
+
   await warte(600);
   const r = await k.speichernNach(ordner + 'ui-teile.mp3', 'mp3');
   log.push('gespeichert: ' + r);

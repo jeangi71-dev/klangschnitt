@@ -27,3 +27,10 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - ffmpeg: jeder Teil ist ein eigener Eingang mit `-ss/-t` (filter.js `eingaben`). Nicht asplit verwenden: asplit + acrossfade blieb in ffmpeg stehen.
 - Normalisieren (Wunsch 19.12.2026, ersetzt «Lautheit angleichen»): Auswahl Aus, Streaming −14, Podcast −16, Radio/TV −23, Laut −9 LUFS, Spitze auf −1 dB. Beim Speichern zwei Durchgänge (messen, dann genau angleichen), geprüft in `npm test`.
 - Bedienungstest Teile: `electron . --test-js=test/ui-teile.js --test-shot=test-out/ui-teile.png` (braucht vorher `npm test` für testlied-b.mp3).- Teile anpassen (Wunsch 19.12.2026): Anfang/Ende jedes Teils ziehbar (Rand in der Leiste oder Griffe in der Wellenform) und fein mit ‹ › (0,05 s). Helfer: «▶ Anhören» (Übergang ab 3 s davor), «Auf Takt» (Schnitte auf den nächsten Einsatz, audio.js `einsatz`), «Gleich laut» (Lautstärke je Teil `t.g` in dB, gleich laut wie Teil 1).
+## Ein Lied aus Teilen (19.12.2026, Version 1.2.0)
+- Wunsch: «Aus mehreren Teilstücken entsteht ein neues Lied. Keine Lücken, es soll wie ein ganzes Lied klingen.»
+- Übergang liegt mittig auf dem Schnitt (`teilPlan` in filter.js und audio.js, gleiche Rechnung): jeder Teil wird um d/2 verlängert, das Ergebnis ist genau die Summe der Teile.
+- «✨ Passend machen» (und «Automatisch», Standard an, beim Einfügen): Stille an den inneren Schnitten weg, Schnitte auf den nächsten Schlag, Tempo von Teilen aus anderen Liedern an Lied A angleichen (Takterkennung `Ton.bpm`, nur 80–125 %, Rubber Band je Teil `t.f`, Tonhöhe bleibt), alle Teile gleich laut wie Teil 1 (`t.g`). Ersetzt die Knöpfe «Auf Takt» und «Gleich laut».
+- Nahtlose Nachbarn (gleiches Lied, Ende = Anfang, z. B. nach «Hier teilen») werden nicht verschoben.
+- Test: `test/ui-passend.js` mit takt-120.mp3 und takt-100.mp3 (von `npm test` erzeugt).
+- Noch nicht: Tonart angleichen.
