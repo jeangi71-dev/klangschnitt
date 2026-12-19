@@ -1,0 +1,162 @@
+﻿// Baut aus den Einstellungen die ffmpeg-Filterkette.
+// Reine Rechenfunktion ohne Seiteneffekte, damit sie getestet werden kann.
+'use strict';
+
+const SR = 44100;
+
+// Hochwertige Tempoänderung ohne Tonhöhenänderung (auch für die Vorschau verwendet)
+const TEMPO = (t) => `rubberband=tempo=${zahl(t)}:pitchq=quality:transients=mixed:detector=compound:channels=together`;
+
+// Effekte, die hinten Nachhall erzeugen und darum Stille anhängen
+const NACHKLANG = { echo: 2.5, hall: 3 };
+
+function zahl(x, stellen = 4) {
+  return Number(x).toFixed(stellen).replace(/\.?0+$/, '') || '0';
+}
+
+// Bereichslänge eines Effekts: so lang wie die Blende, mindestens 3 s
+function effektLaenge(blende) {
+  return Math.max(blende || 0, 3);
+}
+
+// Tonband-Effekt: Stück in Teile zerlegen, jedes Teil langsamer/schneller abspielen
+function band(label, aus, laenge, anlaufen, tag) {
+  const N = 12;
+  const teile = [];
+  const out = [];
+  out.push(`[${label}]asplit=${N}${Array.from({ length: N }, (_, i) => `[${tag}s${i}]`).join('')}`);
+  for (let i = 0; i < N; i++) {
+    const a = (laenge * i) / N;
+    const b = (laenge * (i + 1)) / N;
+    // Bremse: Faktor von 1 hinunter auf 0.2; Anlaufen umgekehrt
+    const k = (i + 0.5) / N;
+    const f = anlaufen ? 0.2 + 0.8 * k : 1 - 0.8 * k;
+    out.push(`[${tag}s${i}]atrim=start=${zahl(a)}:end=${zahl(b)},asetpts=PTS-STARTPTS,asetrate=${Math.round(SR * f)},aresample=${SR}[${tag}t${i}]`);
+    teile.push(`[${tag}t${i}]`);
+  }
+  out.push(`${teile.join('')}concat=n=${N}:v=0:a=1[${aus}]`);
+  return out;
+}
+
+function effekt(name, label, aus, laenge, seite, tag) {
+  switch (name) {
+    case 'echo':
+      return [`[${label}]${seite === 'ende' ? `apad=pad_dur=${NACHKLANG.echo},` : ''}aecho=0.85:0.8:380|760:0.45|0.22,atrim=end=${zahl(laenge + (seite === 'ende' ? NACHKLANG.echo : 0))}[${aus}]`];
+    case 'hall':
+      return [`[${label}]${seite === 'ende' ? `apad=pad_dur=${NACHKLANG.hall},` : ''}aecho=0.8:0.75:47|83|131|199|293:0.5|0.42|0.33|0.25|0.17,atrim=end=${zahl(laenge + (seite === 'ende' ? NACHKLANG.hall : 0))}[${aus}]`];
+    case 'radio':
+      return [`[${label}]highpass=f=350,lowpass=f=3200,volume=2dB[${aus}]`];
+    case 'dumpf':
+      return [`[${label}]lowpass=f=450,volume=2dB[${aus}]`];
+    case 'bremse':
+      return band(label, aus, laenge, false, tag);
+    case 'anlaufen':
+      return band(label, aus, laenge, true, tag);
+    default:
+      return [`[${label}]anull[${aus}]`];
+  }
+}
+
+/**
+ * e: { start, ende, lautDb, tempo (1 = normal), tonhoehe (true = Tonhöhe halten),
+ *      einblenden, ausblenden, effektAnfang, effektEnde, angleichen }
+ * Gibt { graph, dauer } zurück; Ausgang heisst [aus].
+ */
+function baueFilter(e) {
+  const start = Math.max(0, e.start || 0);
+  const ende = Math.max(start + 0.05, e.ende);
+  const tempo = Math.min(2, Math.max(0.5, e.tempo || 1));
+  let dauer = (ende - start) / tempo;
+
+  const kette = [`aformat=sample_fmts=fltp:channel_layouts=stereo`, `aresample=${SR}`,
+    `atrim=start=${zahl(start)}:end=${zahl(ende)}`, 'asetpts=PTS-STARTPTS'];
+  // Tempo immer mit Rubber Band in höchster Qualität: Tonhöhe bleibt gleich (Entscheid 19.12.2026)
+  if (Math.abs(tempo - 1) > 0.001) kette.push(TEMPO(tempo));
+  const ein = Math.min(e.einblenden || 0, dauer / 2);
+  const aus = Math.min(e.ausblenden || 0, dauer / 2);
+  if (ein > 0) kette.push(`afade=t=in:st=0:d=${zahl(ein)}:curve=qsin`);
+  if (aus > 0) kette.push(`afade=t=out:st=${zahl(dauer - aus)}:d=${zahl(aus)}:curve=qsin`);
+
+  const zeilen = [`[0:a:0]${kette.join(',')}[haupt]`];
+  const fa = e.effektAnfang && e.effektAnfang !== 'kein' ? e.effektAnfang : null;
+  const fe = e.effektEnde && e.effektEnde !== 'kein' ? e.effektEnde : null;
+
+  let letzter = 'haupt';
+  if (fa || fe) {
+    let lA = fa ? effektLaenge(e.einblenden) : 0;
+    let lE = fe ? effektLaenge(e.ausblenden) : 0;
+    // Bereiche dürfen sich nicht überschneiden
+    if (lA + lE > dauer) {
+      const f = dauer / (lA + lE);
+      lA *= f; lE *= f;
+    }
+    const teile = [];
+    const n = (fa ? 1 : 0) + (fe ? 1 : 0) + 1;
+    const ziele = [];
+    if (fa) ziele.push('[ka]');
+    ziele.push('[km]');
+    if (fe) ziele.push('[ke]');
+    zeilen.push(`[haupt]asplit=${n}${ziele.join('')}`);
+    if (fa) {
+      zeilen.push(`[ka]atrim=end=${zahl(lA)},asetpts=PTS-STARTPTS[kaa]`);
+      zeilen.push(...effekt(fa, 'kaa', 'kaf', lA, 'anfang', 'a'));
+      teile.push('[kaf]');
+    }
+    zeilen.push(`[km]atrim=start=${zahl(lA)}:end=${zahl(dauer - lE)},asetpts=PTS-STARTPTS[kmm]`);
+    teile.push('[kmm]');
+    if (fe) {
+      zeilen.push(`[ke]atrim=start=${zahl(dauer - lE)},asetpts=PTS-STARTPTS[kee]`);
+      zeilen.push(...effekt(fe, 'kee', 'kef', lE, 'ende', 'e'));
+      teile.push('[kef]');
+    }
+    zeilen.push(`${teile.join('')}concat=n=${teile.length}:v=0:a=1[gesamt]`);
+    letzter = 'gesamt';
+    dauer = schaetzeDauer(dauer, fa, fe, lA, lE);
+  }
+
+  const schluss = [];
+  if (e.angleichen) schluss.push('loudnorm=I=-14:TP=-1:LRA=11', `aresample=${SR}`);
+  // Lautstärke nach dem Angleichen, damit der Regler immer wirkt
+  if (e.lautDb) schluss.push(`volume=${zahl(e.lautDb, 2)}dB`);
+  schluss.push('alimiter=limit=0.97:level=false');
+  zeilen.push(`[${letzter}]${schluss.join(',')}[aus]`);
+  return { graph: zeilen.join(';'), dauer };
+}
+
+// Dauer nach Tonband-Effekten und Nachklang
+function schaetzeDauer(d, fa, fe, lA, lE) {
+  const band = (l) => {
+    let s = 0;
+    for (let i = 0; i < 12; i++) s += (l / 12) / (1 - 0.8 * ((i + 0.5) / 12));
+    return s;
+  };
+  const bandAn = (l) => {
+    let s = 0;
+    for (let i = 0; i < 12; i++) s += (l / 12) / (0.2 + 0.8 * ((i + 0.5) / 12));
+    return s;
+  };
+  if (fa === 'anlaufen') d += bandAn(lA) - lA;
+  if (fe === 'bremse') d += band(lE) - lE;
+  if (fe && NACHKLANG[fe]) d += NACHKLANG[fe];
+  return d;
+}
+
+const FORMATE = {
+  mp3: { ext: 'mp3', args: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'], bild: true },
+  m4a: { ext: 'm4a', args: ['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'], bild: true },
+  flac: { ext: 'flac', args: ['-c:a', 'flac'], bild: true },
+  wav: { ext: 'wav', args: ['-c:a', 'pcm_s16le'], bild: false },
+  ogg: { ext: 'ogg', args: ['-c:a', 'libvorbis', '-q:a', '7'], bild: false },
+};
+
+// Vollständige Argumentliste für ffmpeg
+function ffmpegArgs(eingang, ausgang, e, format, mitBild = true) {
+  const { graph, dauer } = baueFilter(e);
+  const f = FORMATE[format] || FORMATE.mp3;
+  const args = ['-hide_banner', '-y', '-i', eingang, '-filter_complex', graph, '-map', '[aus]'];
+  if (mitBild && f.bild) args.push('-map', '0:v?', '-c:v', 'copy', '-disposition:v', 'attached_pic');
+  args.push('-map_metadata', '0', ...f.args, ausgang);
+  return { args, dauer };
+}
+
+module.exports = { baueFilter, ffmpegArgs, FORMATE, effektLaenge, NACHKLANG, TEMPO };

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:">
+<title>Nicole schneidet den Song</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="logo.svg" alt="">Nicole schneidet den Song</div>
+  <div class="file" id="dateiInfo">· Keine Datei geöffnet</div>
+  <div class="sp"></div>
+  <div class="update" id="update" hidden>Update <b id="updateVersion"></b> ist bereit <button class="btn klein" id="updateJetzt">Jetzt neu starten</button></div>
+  <button class="btn" id="rueck" title="Rückgängig (Strg+Z)">↶ Rückgängig</button>
+  <button class="btn" id="oeffnen">📂 Öffnen</button>
+  <button class="btn" id="mehrere">🗂 Mehrere Dateien</button>
+</div>
+
+<div class="wrap" id="haupt">
+  <div class="wave">
+    <div class="info">
+      <span class="chip gruen">
+        <button class="mini" data-schub="start:-0.1" title="0,1 s früher">‹</button>
+        Anfang <b id="anfangZeit">0:00,0</b>
+        <button class="mini" data-schub="start:0.1" title="0,1 s später">›</button>
+      </span>
+      <span class="chip rot">
+        <button class="mini" data-schub="ende:-0.1" title="0,1 s früher">‹</button>
+        Ende <b id="endeZeit">0:00,0</b>
+        <button class="mini" data-schub="ende:0.1" title="0,1 s später">›</button>
+      </span>
+      <span>Neue Länge <b id="neueLaenge">0:00</b></span>
+      <span class="hinweis">Ziehe die Griffe oder klicke in die Wellenform</span>
+      <div class="sp"></div>
+      <div class="smart">
+        <button class="btn" id="stille" title="Stille am Anfang und Ende automatisch wegschneiden">✨ Stille wegschneiden</button>
+        <button class="btn" id="refrain" title="Den lautesten Teil von 30 Sekunden auswählen">🎯 Refrain finden</button>
+      </div>
+    </div>
+    <div class="leinwand" id="leinwandBox">
+      <canvas id="welle"></canvas>
+      <div class="leer" id="leer">
+        <div class="leer-titel">Musikdatei hierher ziehen</div>
+        <div>oder <button class="btn p" id="oeffnen2">📂 Datei öffnen</button></div>
+        <div class="mut">MP3, WAV, FLAC, M4A, OGG, AIFF und weitere</div>
+      </div>
+      <div class="laedt" id="laedt" hidden><div class="kreis"></div><span id="laedtText">Wird geladen …</span></div>
+    </div>
+    <div class="tl" id="zeitachse"></div>
+    <div class="ctrl">
+      <button class="btn" id="zumAnfang" title="Zum Anfang">⏮</button>
+      <button class="play" id="play" title="Abspielen (Leertaste)">▶</button>
+      <button class="btn" id="zumEnde" title="Zum Ende">⏭</button>
+      <div class="time"><span id="zeit">0:00,0</span> <small>/ <span id="gesamt">0:00</span></small></div>
+      <button class="btn" id="anfangHoeren">▶ Anfang vorhören</button>
+      <button class="btn" id="endeHoeren">▶ Ende vorhören</button>
+      <div class="sp"></div>
+      <button class="btn" id="anfangHier" title="Taste A">⇤ Anfang hier</button>
+      <button class="btn" id="endeHier" title="Taste E">Ende hier ⇥</button>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <h3><span class="dot blau"></span>Klang</h3>
+      <div class="row"><label>Lautstärke <b id="lautWert">0 dB</b></label><input type="range" id="laut" min="-12" max="12" step="0.5" value="0" data-standard="0"></div>
+      <div class="row"><label>Tempo <b id="tempoWert">100 %</b></label><input type="range" id="tempo" min="50" max="150" step="1" value="100" data-standard="100"></div>
+      <div class="mut klein-text">🎼 Tonhöhe bleibt immer gleich · Studioqualität</div>
+      <label class="chk"><input type="checkbox" id="angleichen"><i></i>Lautheit automatisch angleichen</label>
+    </div>
+    <div class="card">
+      <h3><span class="dot gruen"></span>Anfang</h3>
+      <div class="row"><label>Einblenden <b id="einWert">0,0 s</b></label><input type="range" class="gruen" id="ein" min="0" max="15" step="0.5" value="0" data-standard="0"></div>
+      <div class="fx" id="fxAnfang">
+        <button data-fx="kein" class="on"><span>–</span>Ohne</button>
+        <button data-fx="echo"><span>🔁</span>Echo</button>
+        <button data-fx="hall"><span>⛪</span>Hall</button>
+        <button data-fx="radio"><span>📻</span>Radio</button>
+        <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
+        <button data-fx="anlaufen"><span>🚀</span>Anlaufen</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3><span class="dot rot"></span>Ende</h3>
+      <div class="row"><label>Ausblenden <b id="ausWert">0,0 s</b></label><input type="range" class="rot" id="aus" min="0" max="20" step="0.5" value="0" data-standard="0"></div>
+      <div class="fx" id="fxEnde">
+        <button data-fx="kein" class="on"><span>–</span>Ohne</button>
+        <button data-fx="echo"><span>🔁</span>Echo</button>
+        <button data-fx="hall"><span>⛪</span>Hall</button>
+        <button data-fx="radio"><span>📻</span>Radio</button>
+        <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
+        <button data-fx="bremse"><span>🐢</span>Bremse</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <span class="mut">Vorlage</span>
+    <select id="vorlage"></select>
+    <button class="btn" id="vorlageSpeichern">＋ Als Vorlage speichern</button>
+    <span class="mut abstand">Speichern als</span>
+    <select id="format">
+      <option value="mp3">MP3 · 320 kbit/s</option>
+      <option value="m4a">M4A · 256 kbit/s</option>
+      <option value="flac">FLAC · verlustfrei</option>
+      <option value="wav">WAV · unkomprimiert</option>
+      <option value="ogg">OGG Vorbis</option>
+    </select>
+    <div class="sp"></div>
+    <span class="mut" id="version"></span>
+    <span class="mut">Original bleibt unverändert</span>
+    <button class="btn p gross" id="speichern">💾 Speichern</button>
+  </div>
+</div>
+
+<div class="modal" id="mehrereModal" hidden>
+  <div class="box breit">
+    <h2>Mehrere Dateien bearbeiten</h2>
+    <p class="mut">Alle Dateien bekommen die aktuellen Einstellungen (Lautstärke, Tempo, Blenden, Effekte). Anfang und Ende werden pro Lied automatisch bestimmt.</p>
+    <div class="liste" id="mehrereListe"></div>
+    <div class="zeile">
+      <label class="chk"><input type="radio" name="schnitt" value="stille" checked><i class="rund"></i>Stille wegschneiden</label>
+      <label class="chk"><input type="radio" name="schnitt" value="refrain"><i class="rund"></i>Nur Refrain (30 s)</label>
+      <label class="chk"><input type="radio" name="schnitt" value="ganz"><i class="rund"></i>Ganzes Lied</label>
+    </div>
+    <div class="zeile">
+      <span class="mut">Speichern in</span><b id="mehrereOrdner">gleicher Ordner wie das Original</b>
+      <button class="btn klein" id="mehrereOrdnerWahl">Ordner wählen</button>
+    </div>
+    <div class="zeile rechts">
+      <button class="btn" id="mehrereZu">Schliessen</button>
+      <button class="btn p" id="mehrereLos">Alle bearbeiten</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="nameModal" hidden>
+  <div class="box">
+    <h2>Als Vorlage speichern</h2>
+    <input type="text" id="vorlageName" placeholder="Mein Party-Ende" maxlength="40">
+    <div class="fehler" id="nameFehler"></div>
+    <div class="zeile rechts">
+      <button class="btn" id="nameAbbrechen">Abbrechen</button>
+      <button class="btn p" id="nameOk">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="speichernModal" hidden>
+  <div class="box">
+    <h2 id="speichernTitel">Wird gespeichert …</h2>
+    <div class="balken"><span id="balken"></span></div>
+    <div class="mut" id="speichernText"></div>
+    <div class="zeile rechts" id="speichernKnoepfe" hidden>
+      <button class="btn" id="imOrdner">Im Ordner zeigen</button>
+      <button class="btn p" id="speichernOk">Fertig</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<div class="drop" id="drop" hidden>Loslassen zum Öffnen</div>
+<script src="audio.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

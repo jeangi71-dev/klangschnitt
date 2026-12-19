@@ -1,0 +1,270 @@
+'use strict';
+// Tonteil: Analyse (Stille, Refrain, Lautheit) und Vorschau-Spieler.
+// Der Spieler bildet die ffmpeg-Kette aus filter.js nach, damit man vorher hört, was gespeichert wird.
+
+const SR = 44100;
+const NACHKLANG = { echo: 2.5, hall: 3 };
+const effektLaenge = (blende) => Math.max(blende || 0, 3);
+
+// 16-Bit-Stereo (verschachtelt) → AudioBuffer
+function zuPuffer(ctx, u8) {
+  const bytes = u8.byteOffset % 2 ? u8.slice() : u8;
+  const s = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 4) * 2);
+  const n = s.length / 2;
+  const buf = ctx.createBuffer(2, Math.max(1, n), SR);
+  const l = buf.getChannelData(0);
+  const r = buf.getChannelData(1);
+  for (let i = 0, j = 0; i < n; i++, j += 2) {
+    l[i] = s[j] / 32768;
+    r[i] = s[j + 1] / 32768;
+  }
+  return buf;
+}
+
+// Spitzenwerte je Block (für Wellenform und Analyse)
+function bloecke(buf, blockSek) {
+  const l = buf.getChannelData(0);
+  const r = buf.getChannelData(1);
+  const b = Math.max(1, Math.round(blockSek * SR));
+  const n = Math.ceil(l.length / b);
+  const spitze = new Float32Array(n);
+  const energie = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    let m = 0, e = 0;
+    const end = Math.min(l.length, (k + 1) * b);
+    for (let i = k * b; i < end; i++) {
+      const v = (l[i] + r[i]) * 0.5;
+      const a = Math.abs(l[i]) > Math.abs(r[i]) ? Math.abs(l[i]) : Math.abs(r[i]);
+      if (a > m) m = a;
+      e += v * v;
+    }
+    spitze[k] = m;
+    energie[k] = e / Math.max(1, end - k * b);
+  }
+  return { spitze, energie, blockSek: b / SR };
+}
+
+function wellenform(buf, breite) {
+  const l = buf.getChannelData(0);
+  const r = buf.getChannelData(1);
+  const out = new Float32Array(breite);
+  const proPunkt = l.length / breite;
+  for (let x = 0; x < breite; x++) {
+    const a = Math.floor(x * proPunkt);
+    const b = Math.min(l.length, Math.floor((x + 1) * proPunkt));
+    const schritt = Math.max(1, Math.floor((b - a) / 400));
+    let m = 0;
+    for (let i = a; i < b; i += schritt) {
+      const v = Math.max(Math.abs(l[i]), Math.abs(r[i]));
+      if (v > m) m = v;
+    }
+    out[x] = m;
+  }
+  return out;
+}
+
+// Stille am Anfang und Ende finden (unter −50 dBFS)
+function stilleGrenzen(buf) {
+  const { spitze, blockSek } = bloecke(buf, 0.02);
+  const schwelle = Math.pow(10, -50 / 20);
+  let a = 0, e = spitze.length - 1;
+  while (a < spitze.length && spitze[a] < schwelle) a++;
+  while (e > a && spitze[e] < schwelle) e--;
+  const dauer = buf.duration;
+  if (a >= spitze.length) return { start: 0, ende: dauer };
+  return { start: Math.max(0, a * blockSek - 0.05), ende: Math.min(dauer, (e + 1) * blockSek + 0.25) };
+}
+
+// Lautester Abschnitt der gewünschten Länge (meist der Refrain)
+function refrain(buf, laenge = 30) {
+  const dauer = buf.duration;
+  if (dauer <= laenge + 1) return { start: 0, ende: dauer };
+  const { energie, blockSek } = bloecke(buf, 0.5);
+  const w = Math.round(laenge / blockSek);
+  let summe = 0;
+  for (let i = 0; i < w; i++) summe += energie[i];
+  let best = summe, bestI = 0;
+  for (let i = w; i < energie.length; i++) {
+    summe += energie[i] - energie[i - w];
+    if (summe > best) { best = summe; bestI = i - w + 1; }
+  }
+  // Etwas früher beginnen, damit der Einsatz des Refrains nicht abgeschnitten wird
+  const start = Math.max(0, bestI * blockSek - 1);
+  return { start, ende: Math.min(dauer, start + laenge) };
+}
+
+// Ungefähre Lautheit (LUFS-ähnlich, mit Ausblenden leiser Stellen) → Ausgleich auf −14
+function angleichDb(buf, start, ende) {
+  const { energie, blockSek } = bloecke(buf, 0.4);
+  const a = Math.floor(start / blockSek);
+  const e = Math.min(energie.length, Math.ceil(ende / blockSek));
+  const werte = [];
+  for (let i = a; i < e; i++) if (energie[i] > 1e-7) werte.push(energie[i]);
+  if (!werte.length) return 0;
+  let mittel = werte.reduce((s, v) => s + v, 0) / werte.length;
+  const relativ = mittel * 0.1;
+  const gut = werte.filter((v) => v > relativ);
+  if (gut.length) mittel = gut.reduce((s, v) => s + v, 0) / gut.length;
+  const lufs = 10 * Math.log10(mittel) + 3 - 0.691;
+  return Math.max(-12, Math.min(12, -14 - lufs));
+}
+
+const qsin = (x) => Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, x)));
+
+class Spieler {
+  constructor() {
+    this.ctx = new AudioContext({ sampleRate: SR, latencyHint: 'playback' });
+    const c = this.ctx;
+    this.fade = c.createGain();
+    this.norm = c.createGain();
+    this.laut = c.createGain();
+    this.limiter = c.createDynamicsCompressor();
+    this.limiter.threshold.value = -1;
+    this.limiter.knee.value = 0;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.15;
+    this.norm.connect(this.laut).connect(this.limiter).connect(c.destination);
+
+    this.trocken = c.createGain();
+    this.fade.connect(this.trocken).connect(this.norm);
+    this.wege = {};
+    const weg = (name, kette) => {
+      const g = c.createGain();
+      g.gain.value = 0;
+      this.fade.connect(g);
+      let n = g;
+      for (const k of kette) n = n.connect(k);
+      n.connect(this.norm);
+      this.wege[name] = g;
+    };
+    // Echo: 380 ms Verzögerung mit Rückkopplung
+    const d = c.createDelay(2); d.delayTime.value = 0.38;
+    const fb = c.createGain(); fb.gain.value = 0.48;
+    d.connect(fb).connect(d);
+    const echoAus = c.createGain(); echoAus.gain.value = 0.8;
+    weg('echo', [d, echoAus]);
+    // Hall: künstlicher Raum
+    const hall = c.createConvolver();
+    hall.buffer = this.raum(2.6);
+    const hallAus = c.createGain(); hallAus.gain.value = 0.9;
+    weg('hall', [hall, hallAus]);
+    // Radio und Dumpf: Klangfilter
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 350;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+    const rg = c.createGain(); rg.gain.value = 1.26;
+    weg('radio', [hp, lp, rg]);
+    const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 450;
+    const dg = c.createGain(); dg.gain.value = 1.26;
+    weg('dumpf', [lp2, dg]);
+
+    this.quelle = null;
+    this.laeuft = false;
+    this.beiEnde = null;
+  }
+
+  raum(sek) {
+    const n = Math.round(SR * sek);
+    const b = this.ctx.createBuffer(2, n, SR);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3) * 0.5;
+    }
+    return b;
+  }
+
+  // Ablauf in Echtzeit vorausberechnen: Position im Ergebnis, Blenden, Effekte, Abspieltempo
+  plan(e, D, abX) {
+    const dt = 0.01;
+    const lA0 = e.effektAnfang !== 'kein' ? effektLaenge(e.einblenden) : 0;
+    const lE0 = e.effektEnde !== 'kein' ? effektLaenge(e.ausblenden) : 0;
+    let lA = lA0, lE = lE0;
+    if (lA + lE > D) { const f = D / (lA + lE); lA *= f; lE *= f; }
+    const ein = Math.min(e.einblenden || 0, D / 2);
+    const aus = Math.min(e.ausblenden || 0, D / 2);
+    const fadeAt = (x) => {
+      let g = 1;
+      if (ein > 0 && x < ein) g *= qsin(x / ein);
+      if (aus > 0 && x > D - aus) g *= qsin((D - x) / aus);
+      return g;
+    };
+    const fxAt = (x) => (x < lA ? e.effektAnfang : x >= D - lE ? e.effektEnde : 'kein');
+    const rateAt = (x) => {
+      const f = fxAt(x);
+      if (f === 'anlaufen' && x < lA) return 0.2 + 0.8 * (x / lA);
+      if (f === 'bremse' && x >= D - lE) return Math.max(0.2, 1 - 0.8 * ((x - (D - lE)) / lE));
+      return 1;
+    };
+    const xs = [], fade = [], rate = [], fx = [];
+    let x = abX;
+    while (x < D) {
+      xs.push(x); fade.push(fadeAt(x)); rate.push(rateAt(x)); fx.push(fxAt(x));
+      x += rateAt(x) * dt;
+    }
+    xs.push(D); fade.push(fadeAt(D)); rate.push(rateAt(D)); fx.push(fxAt(D));
+    return { dt, xs, fade, rate, fx };
+  }
+
+  // puffer: Ton (bei Tempo ≠ 100 % bereits gestreckt), e: Einstellungen, abX: Startpunkt im Ergebnis (s)
+  spielen(puffer, e, abX, normDb) {
+    this.stopp(true);
+    const c = this.ctx;
+    if (c.state === 'suspended') c.resume();
+    const tempo = e.tempo || 1;
+    const D = (e.ende - e.start) / tempo;
+    abX = Math.max(0, Math.min(D - 0.02, abX));
+    const p = this.plan(e, D, abX);
+    const T0 = c.currentTime + 0.06;
+    const lauf = (p.xs.length - 1) * p.dt;
+
+    const q = c.createBufferSource();
+    q.buffer = puffer;
+    q.connect(this.fade);
+    const kurve = (param, werte) => {
+      param.cancelScheduledValues(0);
+      param.setValueAtTime(werte[0], c.currentTime);
+      if (werte.length > 1) param.setValueCurveAtTime(Float32Array.from(werte), T0, Math.max(0.02, lauf));
+    };
+    kurve(this.fade.gain, p.fade);
+    if (p.rate.some((r) => r !== 1)) kurve(q.playbackRate, p.rate);
+    else q.playbackRate.value = 1;
+    const trocken = p.fx.map((f) => (f === 'radio' || f === 'dumpf' ? 0 : 1));
+    kurve(this.trocken.gain, trocken);
+    for (const name of Object.keys(this.wege)) kurve(this.wege[name].gain, p.fx.map((f) => (f === name ? 1 : 0)));
+    this.norm.gain.value = Math.pow(10, (normDb || 0) / 20);
+    this.laut.gain.value = Math.pow(10, (e.lautDb || 0) / 20);
+
+    q.start(T0, e.start / tempo + abX);
+    q.stop(T0 + lauf + 0.01);
+    this.quelle = q;
+    this.laeuft = true;
+    this.p = p; this.T0 = T0; this.lauf = lauf; this.e = e;
+    q.onended = () => {
+      if (this.quelle !== q) return;
+      this.laeuft = false;
+      this.quelle = null;
+      if (this.beiEnde) this.beiEnde();
+    };
+  }
+
+  // Aktuelle Position im Ergebnis (s)
+  position() {
+    if (!this.laeuft || !this.p) return null;
+    const i = Math.floor((this.ctx.currentTime - this.T0) / this.p.dt);
+    if (i < 0) return this.p.xs[0];
+    return this.p.xs[Math.min(this.p.xs.length - 1, i)];
+  }
+
+  stopp(still) {
+    if (this.quelle) {
+      const q = this.quelle;
+      this.quelle = null;
+      try { q.stop(); } catch {}
+      q.disconnect();
+    }
+    this.laeuft = false;
+    if (!still && this.beiEnde) this.beiEnde();
+  }
+}
+
+window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG };
