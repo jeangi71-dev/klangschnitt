@@ -286,6 +286,7 @@ function zeichnen() {
     g.fillStyle = f;
     g.fillRect(x + 0.5, mitte - a, balken - 1.2, a * 2);
   }
+  rasterZeichnen(w, h);
   if (haupt) {
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(0, 0, x1, h);
@@ -360,6 +361,30 @@ function zeichnen() {
   streifenZeichnen();
 }
 
+// Takt-Raster: Schläge fein, Taktanfänge (Eins) deutlich mit Taktnummer
+function rasterZeichnen(w, h) {
+  const r = rasterAn() ? liedRaster(aktiv) : null;
+  if (!r) return;
+  const d = sicht().dauer;
+  const pxSchlag = (r.P / d) * w;
+  g.font = '10px Segoe UI';
+  let nr = 1;
+  const erste = r.takt0 - Math.floor(r.takt0 / (4 * r.P)) * 4 * r.P;
+  for (let t = erste, k = 0; t < d; t += r.P, k++) {
+    const x = (t / d) * w;
+    const eins = Math.abs(((t - r.takt0) / (4 * r.P)) - Math.round((t - r.takt0) / (4 * r.P))) < 0.01;
+    if (eins) {
+      g.fillStyle = 'rgba(255,255,255,0.22)';
+      g.fillRect(x - 0.5, 0, 1, h);
+      if (pxSchlag * 4 > 26) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillText(String(nr), x + 3, 11); }
+      nr++;
+    } else if (pxSchlag > 6) {
+      g.fillStyle = 'rgba(255,255,255,0.07)';
+      g.fillRect(x - 0.5, 0, 1, h);
+    }
+  }
+}
+
 // Was liegt unter der Maus? Griff, Markierungskante oder nichts
 function treffer(x, w) {
   if (hauptAnsicht()) {
@@ -393,7 +418,8 @@ cv.addEventListener('pointerdown', (ev) => {
 cv.addEventListener('pointermove', (ev) => {
   if (!orig) return;
   const w = cv.clientWidth;
-  const t = tVon(ev.offsetX, w);
+  // Beim Ziehen am Takt-Raster einrasten (Alt = frei)
+  const t = rasterZeit(tVon(ev.offsetX, w), ev);
   if (!ziehen) {
     const tr = treffer(ev.offsetX, w);
     cv.style.cursor = tr ? 'ew-resize' : 'crosshair';
@@ -407,7 +433,7 @@ cv.addEventListener('pointermove', (ev) => {
     if (!ziehen.bewegt && Math.abs(ev.offsetX - ziehen.x0) > 4) {
       merken();
       ziehen.bewegt = true;
-      ziehen.m = { s: aktiv, a: ziehen.t0, b: t, nr: ++E.zaehler };
+      ziehen.m = { s: aktiv, a: rasterZeit(ziehen.t0, ev), b: t, nr: ++E.zaehler };
       // Ohne Strg ersetzt eine neue Markierung die alten in diesem Lied
       if (!ziehen.strg) E.marken = E.marken.filter((m) => (m.s || 0) !== aktiv);
       E.marken.push(ziehen.m);
@@ -737,10 +763,30 @@ $('uebergangHoeren').addEventListener('click', () => {
 // Keine Stille an den Schnitten, Schnitte auf dem Takt, Tempo wie Lied A (Tonhöhe bleibt),
 // alle Teile gleich laut. Übergänge liegen mittig auf dem Schnitt (Ton.teilPlan).
 const bpmCache = new Map();
-function liedBpm(s) {
+// Takt-Raster je Lied (einmal berechnet)
+function liedRaster(s) {
   const q = quellen[s];
-  if (!bpmCache.has(q.pfad)) bpmCache.set(q.pfad, Ton.bpm(q.buf));
+  if (!q) return null;
+  if (!bpmCache.has(q.pfad)) bpmCache.set(q.pfad, Ton.raster(q.buf));
   return bpmCache.get(q.pfad);
+}
+const liedBpm = (s) => (liedRaster(s) ? liedRaster(s).bpm : 0);
+const rasterAn = () => $('rasterAn').checked;
+// Zeit beim Ziehen: auf den nächsten Schlag einrasten, wenn das Raster an ist (Alt-Taste = frei)
+function rasterZeit(t, ev) {
+  const r = rasterAn() && !(ev && ev.altKey) ? liedRaster(aktiv) : null;
+  return r ? Math.min(sicht().dauer, Ton.aufRaster(r, t, 'schlag')) : t;
+}
+// Schnitt wie bei Steinberg: auf die nächste Eins (Taktanfang), fein auf den Anschlag, dann Nulldurchgang.
+// Ohne erkennbaren Takt: nächster Anschlag.
+function einrasten(s, t, art = 'takt') {
+  const buf = quellen[s].buf;
+  const r = liedRaster(s);
+  let g0 = r ? Ton.aufRaster(r, t, art) : t;
+  // Rasterlinie hinter dem Liedende: die vorherige nehmen
+  if (r && g0 > buf.duration - 0.05) g0 -= (art === 'takt' ? 4 : 1) * r.P;
+  const x = r ? Ton.einsatz(buf, g0, 0.06) : Ton.einsatz(buf, t);
+  return Ton.nullstelle(buf, Math.min(buf.duration, x));
 }
 const autoPassend = () => $('autoPassend').checked;
 function passendMachen(neu) {
@@ -771,8 +817,11 @@ function passendMachen(neu) {
       if (vorne) q = q2;
       if (hinten) z = z2;
     }
-    if (vorne) q = Ton.einsatz(buf, q);
-    if (hinten) z = Ton.einsatz(buf, z);
+    const q0 = q, z0 = z;
+    if (vorne) q = einrasten(t.s || 0, q0);
+    if (hinten) z = einrasten(t.s || 0, z0);
+    // Teil kürzer als ein Takt: dann auf Schläge statt auf Takte
+    if (z - q < 0.3) { q = vorne ? einrasten(t.s || 0, q0, 'schlag') : q0; z = hinten ? einrasten(t.s || 0, z0, 'schlag') : z0; }
     if (z - q > 0.3 && (Math.abs(q - t.q) > 0.005 || Math.abs(z - t.z) > 0.005)) { r.takt++; t.q = q; t.z = z; }
   });
   // Lautstärke: alle so laut wie Teil 1
@@ -784,7 +833,7 @@ function passendMachen(neu) {
   return r;
 }
 function passendText(r) {
-  const teile = ['Übergänge auf dem Takt'];
+  const teile = [liedRaster(0) ? 'Schnitte auf der Eins' : 'Übergänge auf dem Takt'];
   if (r.tempo.length) teile.push(`Tempo angeglichen (${r.tempo.map((x) => x + ' %').join(', ')})`);
   if (r.laut >= 0.5) teile.push('gleich laut');
   return teile.join(' · ');
@@ -797,6 +846,8 @@ $('passend').addEventListener('click', () => {
   teileGeaendert();
 });
 $('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';
+$('rasterAn').checked = localStorage.getItem('rasterAn') !== 'nein';
+$('rasterAn').addEventListener('change', () => { localStorage.setItem('rasterAn', rasterAn() ? 'ja' : 'nein'); alles(); });
 $('autoPassend').addEventListener('change', () => localStorage.setItem('autoPassend', autoPassend() ? 'ja' : 'nein'));$('doppeln').addEventListener('click', () => {
   if (!hatTeile() || wahl < 0) return;
   merken();
@@ -841,6 +892,8 @@ function alles() {
   $('anfangZeit').textContent = zeit(E.start);
   $('endeZeit').textContent = zeit(E.ende);
   document.querySelectorAll('.chip').forEach((c) => (c.style.visibility = haupt || !hat ? 'visible' : 'hidden'));
+  const ra = hat && rasterAn() ? liedRaster(aktiv) : null;
+  $('rasterInfo').textContent = ra ? `♩ ${Math.round(ra.bpm)}` : hat && rasterAn() ? 'kein Takt' : '';
   $('neueLaenge').textContent = hat ? zeit(dauerNeu(), false) : '0:00';
   $('gesamt').textContent = hat ? zeit(dauerNeu(), false) : '0:00';
   regler('laut', E.lautDb, `${E.lautDb > 0 ? '+' : ''}${String(E.lautDb).replace('.', ',')} dB`);
@@ -866,7 +919,7 @@ function alles() {
   $('uebergang').disabled = !hatTeile();
   $('markInfo').textContent = mk
     ? `${E.marken.length === 1 ? 'Markierung' : E.marken.length + ' Markierungen'}: ${E.marken.map((m) => `${quellen.length > 1 ? BUCHST[m.s || 0] + ' ' : ''}${zeit(m.a)}–${zeit(m.b)}`).join(' · ')}`
-    : 'Ziehe in der Wellenform, um Teile zu markieren · Strg+Ziehen = weitere Markierung';
+    : 'Ziehe in der Wellenform, um Teile zu markieren · Strg+Ziehen = weitere · Alt = ohne Raster';
   $('teilInfo').textContent = hatTeile()
     ? `${E.teile.length} Teile – mit der Maus verschieben · Doppelklick = vorhören · Entf = entfernen`
     : 'Neue Reihenfolge: markiere Teile und drücke «＋ Als Teil übernehmen» · «Hier teilen» teilt an der Abspielstelle';
@@ -1197,4 +1250,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, waehlen, liedBpm, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };

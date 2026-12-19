@@ -81,9 +81,9 @@ for (const f of teilFaelle) {
 }
 
 // Lieder mit deutlichem Takt für den Bedienungstest (120 und 100 Schläge pro Minute, B mit Stille am Ende)
-for (const [name, takt, dauer] of [['takt-120.mp3', 0.5, 40], ['takt-100.mp3', 0.6, 30]]) {
+for (const [name, takt, dauer, vers] of [['takt-120.mp3', 0.5, 40, 0], ['takt-100.mp3', 0.6, 30, 0.25]]) {
   execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
-    `aevalsrc=0.7*sin(2*PI*55*t)*exp(-25*mod(t\\,${takt}))+0.15*sin(2*PI*330*t)*lt(t\\,${dauer - 3}):s=44100:d=${dauer}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', path.join(out, name)]);
+    `aevalsrc=0.7*sin(2*PI*55*t)*exp(-25*mod(t+${vers}\\,${takt}))*(0.45+0.55*eq(mod(floor((t+${vers})/${takt})\\,4)\\,0))+0.15*sin(2*PI*330*t)*lt(t\\,${dauer - 3}):s=44100:d=${dauer}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', path.join(out, name)]);
 }
 
 // Normalisieren in zwei Durchgängen (wie beim Speichern im Programm)

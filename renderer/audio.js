@@ -208,7 +208,59 @@ function bpm(buf) {
   return 60 / ((bl + Math.max(-0.5, Math.min(0.5, k))) * 0.005);
 }
 
-// Stille am Rand eines Teils wegschneiden (unter −45 dBFS), damit keine Lücke entsteht
+// Takt-Raster eines Lieds: Tempo, Lage der Schläge und der «Eins» (Taktanfang, 4 Schläge pro Takt).
+// Die Eins wird an den stärksten tiefen Anschlägen erkannt (Bassdrum). null = kein deutlicher Takt.
+function raster(buf) {
+  const b = bpm(buf);
+  if (!b) return null;
+  const P = 60 / b, dt = 0.01, B = Math.round(SR * dt);
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const n = Math.floor(buf.length / B);
+  const o = new Float32Array(n), oT = new Float32Array(n);
+  const a = 1 - Math.exp(-2 * Math.PI * 150 / SR);
+  let y = 0, vor = 0, vorT = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0, sT = 0;
+    for (let k = i * B; k < (i + 1) * B; k++) { const x = (l[k] + r[k]) / 2; y += a * (x - y); s += x * x; sT += y * y; }
+    const e = Math.sqrt(s / B), eT = Math.sqrt(sT / B);
+    o[i] = Math.max(0, e - vor); oT[i] = Math.max(0, eT - vorT);
+    vor = e; vorT = eT;
+  }
+  const wert = (arr, t) => { const i = Math.round(t / dt); return Math.max(arr[i - 1] || 0, arr[i] || 0, arr[i + 1] || 0); };
+  // Lage der Schläge: Versatz mit den meisten Anschlägen auf dem Raster
+  let phase = 0, best = -1;
+  for (let p = 0; p < P; p += 0.005) {
+    let s = 0;
+    for (let t = p; t < buf.duration; t += P) s += wert(o, t);
+    if (s > best) { best = s; phase = p; }
+  }
+  // Welcher der 4 Schläge ist die Eins?
+  let eins = 0, bestT = -1;
+  for (let j = 0; j < 4; j++) {
+    let s = 0;
+    for (let t = phase + j * P; t < buf.duration; t += 4 * P) s += wert(oT, t) + 0.5 * wert(o, t);
+    if (s > bestT) { bestT = s; eins = j; }
+  }
+  return { bpm: b, P, schlag0: phase, takt0: phase + eins * P };
+}
+// Nächste Rasterlinie: art 'takt' (Eins) oder 'schlag'
+function aufRaster(r, t, art = 'takt') {
+  const schritt = art === 'takt' ? 4 * r.P : r.P;
+  const basis = art === 'takt' ? r.takt0 : r.schlag0;
+  return Math.max(0, basis + Math.round((t - basis) / schritt) * schritt);
+}
+// Nächster Nulldurchgang (höchstens 5 ms entfernt), damit ein harter Schnitt nicht knackt
+function nullstelle(buf, t, max = 0.005) {
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const i0 = Math.round(t * SR), m = Math.round(max * SR);
+  const v = (i) => (l[i] || 0) + (r[i] || 0);
+  for (let d = 0; d <= m; d++) {
+    for (const i of [i0 + d, i0 - d]) if (i > 0 && i < l.length && v(i - 1) <= 0 && v(i) > 0) return i / SR;
+  }
+  return t;
+}
+
+// Stille am Rand eines Teils (unter −45 dBFS), damit keine Lücke entsteht
 function stilleRand(buf, q, z) {
   const B = Math.round(SR * 0.01), grenze = Math.pow(10, -45 / 20);
   const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
@@ -413,4 +465,4 @@ class Spieler {
   }
 }
 
-window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, spitzen };
+window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, aufRaster, nullstelle, spitzen };

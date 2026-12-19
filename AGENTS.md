@@ -34,3 +34,10 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Nahtlose Nachbarn (gleiches Lied, Ende = Anfang, z. B. nach «Hier teilen») werden nicht verschoben.
 - Test: `test/ui-passend.js` mit takt-120.mp3 und takt-100.mp3 (von `npm test` erzeugt).
 - Noch nicht: Tonart angleichen.
+## Takt-Raster wie Steinberg (19.12.2026, Version 1.3.0)
+- Wunsch: Teile so passend zusammensetzen, wie Steinberg es macht. Gewählt: Taktraster, Schnitte auf der Eins, Nulldurchgang (Überblendung je Schnitt einstellbar: noch nicht).
+- `Ton.raster`: Tempo, Lage der Schläge und der Eins (stärkste tiefe Anschläge, 4 Schläge pro Takt). In der Wellenform als Linien mit Taktnummern, Schalter «Takt-Raster» (gespeichert in localStorage).
+- Markieren und Ränder ziehen rasten auf Schlägen ein, Alt-Taste = frei.
+- «Passend machen» schneidet auf die nächste Eins (fein auf den Anschlag ±60 ms, dann Nulldurchgang ±5 ms); Teil kürzer als ein Takt: auf Schläge. Rasterlinie hinter dem Liedende: die vorherige.
+- Testlieder haben eine betonte Eins, B mit 0,25 s Versatz (Eins bei 2,15 s); ui-passend.js prüft die Erkennung.
+- Idee für später (vom Nutzer gefragt): KI erkennt Strophe/Refrain und schlägt einen Ablauf vor.

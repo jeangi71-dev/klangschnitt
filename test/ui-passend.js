@@ -1,4 +1,4 @@
-﻿// Läuft im Programmfenster: Teile aus zwei Liedern mit anderem Takt automatisch passend einfügen.
+// Läuft im Programmfenster: Teile aus zwei Liedern mit anderem Takt automatisch passend einfügen.
 (async () => {
   const warte = (ms) => new Promise((r) => setTimeout(r, ms));
   const k = window.__ks;
@@ -11,7 +11,8 @@
   k.alles();
   klick('alsTeil');
   await k.weiteresLied(ordner + 'takt-100.mp3');
-  log.push(`Takt A ${k.liedBpm(0).toFixed(1)}, Takt B ${k.liedBpm(1).toFixed(1)} Schläge/min`);
+  const ra = k.liedRaster(0), rb = k.liedRaster(1);
+  log.push(`Takt A ${ra.bpm.toFixed(1)} Eins bei ${(ra.takt0 % (4 * ra.P)).toFixed(2)} s (soll 0,00), Takt B ${rb.bpm.toFixed(1)} Eins bei ${(rb.takt0 % (4 * rb.P)).toFixed(2)} s (soll 2,15)`);
   k.waehlen(0);
   k.E.marken = [{ s: 1, a: 22.1, b: 30, nr: ++k.E.zaehler }];
   k.alles();
