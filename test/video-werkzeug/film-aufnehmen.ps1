@@ -1,12 +1,12 @@
-# Erklärvideo als echte Aufnahme. Aufruf: film-aufnehmen.ps1 -Lied <mp3> -Ordner <filmordner>
+# Erklärvideo als echte Aufnahme. Aufruf: film-aufnehmen.ps1 -Lied <mp3> -Lied2 <mp3> -Ordner <filmordner>
 # Erwartet <filmordner>\stimme\s01.mp3 … und dauern.json (test-out\stimme\sprechen.mjs).
-param([string]$Lied, [string]$Ordner)
+param([string]$Lied, [string]$Ordner, [string]$Lied2 = '')
 $ErrorActionPreference = 'Stop'
 $projekt = Split-Path (Split-Path $PSScriptRoot)
 $o = ($Ordner -replace '\\', '/').TrimEnd('/') + '/'
 Remove-Item -Recurse -Force (Join-Path $Ordner 'bilder') -ErrorAction SilentlyContinue
 $dauern = Get-Content (Join-Path $Ordner 'stimme\dauern.json') -Raw -Encoding utf8
-$film = @{ lied = ($Lied -replace '\\', '/'); ordner = $o } | ConvertTo-Json -Compress
+$film = @{ lied = ($Lied -replace '\\', '/'); lied2 = ($Lied2 -replace '\\', '/'); ordner = $o } | ConvertTo-Json -Compress
 $kopf = "window.__film = Object.assign($film, { dauern: $dauern });`n"
 $skript = Join-Path $Ordner 'film-lauf.js'
 [IO.File]::WriteAllText($skript, $kopf + [IO.File]::ReadAllText((Join-Path $projekt 'test\film.js')))

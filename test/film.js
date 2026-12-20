@@ -5,7 +5,9 @@
   const k = window.__ks;
   const F = window.__film;
   const $ = (id) => document.getElementById(id);
-  const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+  const warteEcht = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Zügiger erklären (Wunsch 20.12.2026: «ziemlich langsam»): Handlungen und Pausen 25 % kürzer, Stimme wartet echt
+  const warte = (ms) => warteEcht(ms * 0.75);
   const marken = [];
 
   // ---------- Sichtbare Maus ----------
@@ -42,7 +44,7 @@
   async function fahre(x, y, ms = 700, taste = false) {
     const x0 = mx, y0 = my;
     const d = Math.hypot(x - x0, y - y0);
-    ms = Math.max(250, Math.min(ms, 250 + d * 1.2));
+    ms = Math.max(200, Math.min(ms * 0.8, 200 + d * 0.95));
     const t0 = performance.now();
     for (;;) {
       const u = Math.min(1, (performance.now() - t0) / ms);
@@ -125,7 +127,7 @@
   async function sag(id, handlungen, nach = 500) {
     marken.push([id, Date.now()]);
     const d = (F.dauern[id] || 3) * 1000;
-    await Promise.all([warte(d + nach), handlungen ? handlungen() : null]);
+    await Promise.all([warteEcht(d + nach * 0.75), handlungen ? handlungen() : null]);
   }
   function titel(h, p) {
     const t = document.createElement('div');
@@ -158,7 +160,7 @@
   await gestartet;
 
   // ---------- 1 Titel ----------
-  let t = titel('Ein Lied kürzen', 'Nicole schneidet den Song – so geht’s');
+  let t = titel('Schneiden, zusammensetzen, speichern', 'Nicole schneidet den Song – so geht’s');
   await warte(800);
   await sag('s01', null, 300);
   t.style.opacity = 0; await warte(650); t.remove();
@@ -172,7 +174,7 @@
     await fahre(...mitte('welle'), 900);
   });
   const dauer = k.quellen[0].dauer;
-  const welleX = (s) => { const r = $('welle').getBoundingClientRect(); return r.left + (s / dauer) * r.width; };
+  const welleX = (s, d = dauer) => { const r = $('welle').getBoundingClientRect(); return r.left + (s / d) * r.width; };
   const welleY = () => { const r = $('welle').getBoundingClientRect(); return r.top + r.height * 0.55; };
 
   // ---------- 3 Anhören ----------
@@ -200,7 +202,7 @@
   zeigeSchritt('4  Fortsetzung markieren  →  «＋ In Montage»');
   await sag('s05', async () => {
     await warte(1200);
-    await ziehe(welleX(122), welleY(), welleX(dauer - 0.3), welleY(), 2400);
+    await ziehe(welleX(122), welleY(), welleX(200), welleY(), 2400);
     await warte(1500);
     await klick('alsTeil');
   });
@@ -226,8 +228,57 @@
   await warte(8500);
   await klick('play');
 
+  // ---------- W1 Zweites Lied öffnen ----------
+  zeigeSchritt('5  Zweites Lied: «＋ Weiteres Lied»');
+  await sag('w1', async () => {
+    await warte(1500);
+    await klick(document.querySelector('.reiter.plus'), true);
+    await k.weiteresLied(F.lied2);
+    await warte(1200);
+    const rb = [...document.querySelectorAll('.reiter')].find((b) => b.textContent.includes('B'));
+    if (rb) await fahre(...mitte(rb), 900);
+    await warte(2500);
+    const ra = [...document.querySelectorAll('.reiter')].find((b) => b.textContent.trim().startsWith('A'));
+    if (ra) await fahre(...mitte(ra), 900);
+  });
+  const dauerB = k.quellen[1].dauer;
+
+  // ---------- W2 Stück aus dem zweiten Lied einfügen ----------
+  zeigeSchritt('6  Stück aus Lied B  →  «＋ In Montage»');
+  await sag('w2', async () => {
+    await warte(1800);
+    // von rechts nach links ziehen (links liegt der Anfangsgriff)
+    await ziehe(welleX(170, dauerB), welleY(), welleX(137, dauerB), welleY(), 2400);
+    await warte(1200);
+    await klick('alsTeil');
+    await warte(1500);
+    const c = clipLage(k.E.teile.length - 1);
+    await fahre(c.x + c.b / 2, c.y + c.hh / 2, 1000);
+  });
+
+  // ---------- W3 Verschieben und zurück ----------
+  zeigeSchritt('Verschieben: in der Mitte packen und ziehen');
+  await sag('w3', async () => {
+    await warte(800);
+    const c = clipLage(k.E.teile.length - 1), z = clipLage(1);
+    await ziehe(c.x + c.b / 2, c.y + c.hh * 0.4, z.x + 20, c.y + c.hh * 0.4, 2200);
+    await warte(3000);
+    await klick('rueck');
+  });
+
+  // ---------- W4 Übergang ins zweite Lied anhören ----------
+  zeigeSchritt('Übergang ins zweite Lied anhören');
+  await sag('w4', async () => {
+    const c = clipLage(k.E.teile.length - 1);
+    await rechtsklick(c.x + Math.min(120, c.b / 3), c.y + c.hh * 0.62);
+    await warte(900);
+    await menue('Übergang zum vorherigen Clip anhören');
+  }, 200);
+  await warte(9000);
+  await klick('play');
+
   // ---------- 8 Einblenden ----------
-  zeigeSchritt('5  Einblenden');
+  zeigeSchritt('7  Einblenden');
   await sag('s08', async () => {
     await klick(reiter('blenden'));
     await warte(2500);
@@ -235,7 +286,7 @@
   });
 
   // ---------- 9 Ausblenden mit Hall ----------
-  zeigeSchritt('6  Ausblenden mit Hall');
+  zeigeSchritt('8  Ausblenden mit Hall');
   await sag('s09', async () => {
     await regler('aus', 8);
     await warte(1200);
@@ -249,7 +300,7 @@
   // ---------- 10 Kurvenform ----------
   zeigeSchritt('Form der Blende: Rechtsklick auf die Blende');
   await sag('s10', async () => {
-    const c = clipLage(1);
+    const c = clipLage(k.E.teile.length - 1);
     await rechtsklick(c.x + c.b - 9, c.y + c.hh * 0.4);
     await warte(2600);
     await menue('Logarithmisch');
@@ -257,7 +308,7 @@
   });
 
   // ---------- 11 Tempo ----------
-  zeigeSchritt('7  Tempo');
+  zeigeSchritt('9  Tempo');
   await sag('s11', async () => {
     await klick(reiter('klang'));
     await warte(2500);
@@ -269,7 +320,7 @@
   await klick('play');
 
   // ---------- 12 Lautstärke ----------
-  zeigeSchritt('8  Lautstärke');
+  zeigeSchritt('10  Lautstärke');
   await sag('s12', async () => {
     await regler('laut', 3);
     await warte(600);
@@ -277,7 +328,7 @@
   });
 
   // ---------- 13 Normalisieren ----------
-  zeigeSchritt('9  Normalisieren');
+  zeigeSchritt('11  Normalisieren');
   await sag('s13', async () => {
     await klick(reiter('lautheit'));
     await warte(2600);
@@ -285,9 +336,12 @@
   });
 
   // ---------- 14 Speichern ----------
-  zeigeSchritt('10  Speichern');
+  zeigeSchritt('12  Rendern = fertiges Lied speichern');
   await sag('s14', async () => {
-    await warte(1500);
+    await klick(reiter('rendern'));
+    await warte(7000);
+    await fahre(...mitte('vorlageSpeichern'), 900);
+    await warte(3500);
     await auswahl('format', 'wav24');
     await warte(2000);
     await klick('speichern', true);
