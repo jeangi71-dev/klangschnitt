@@ -189,7 +189,7 @@
     await fahre(...mitte('welle'), 700);
   });
   const dauer = k.quellen[0].dauer;
-  const welleX = (s, d = dauer) => { const r = $('welle').getBoundingClientRect(); return r.left + (s / d) * r.width; };
+  const welleX = (s, d = dauer, z = null) => { const r = $('welle').getBoundingClientRect(); const [a, b] = z || [0, d]; return r.left + ((s - a) / (b - a)) * r.width; };
   const welleY = () => { const r = $('welle').getBoundingClientRect(); return r.top + r.height * 0.55; };
 
   // ---------- 3 Anhören ----------
@@ -265,15 +265,31 @@
   });
   const dauerB = k.quellen[1].dauer;
 
+  // ---------- Z1 Zoomen mit dem Mausrad (1.5.1) ----------
+  zeigeSchritt('Zoomen: am Mausrad drehen');
+  await sag('z1', async () => {
+    await bis('Mausrad');
+    const x = welleX(165, dauerB), y = welleY();
+    await fahre(x, y, 700);
+    for (let i = 0; i < 7; i++) { await ks.testMaus('mouseWheel', x, y, { deltaY: 120 }); await warteEcht(260); }
+    await bis('Leiste');
+    { const b = $('zoomBahn').getBoundingClientRect(); await fahre(b.left + b.width * 0.68, b.top + b.height / 2, 800); }
+    await bis('Ganzes');
+    await klick('zoomGanz', true);
+  });
+
   // ---------- W2 Stück aus dem zweiten Lied einfügen ----------
   zeigeSchritt('6  Stück aus Lied B  →  «＋ In Montage»');
   await sag('w2', async () => {
+    // Ausschnitt so legen, dass der ganze Refrain (2:30–3:00) sichtbar ist
+    if (k.quellen[1].zoom) k.zoomSetzen(143, 187);
     await bis('Markiere');
     // von rechts nach links ziehen (links liegt der Anfangsgriff)
-    await ziehe(welleX(180, dauerB), welleY(), welleX(150, dauerB), welleY(), 2200);
+    await ziehe(welleX(180, dauerB, k.quellen[1].zoom), welleY(), welleX(150, dauerB, k.quellen[1].zoom), welleY(), 2200);
     await bis('klicke');
     await klick('alsTeil');
     await bis('Spur');
+    if (k.quellen[1].zoom) $('zoomGanz').click();
     const c = clipLage(k.E.teile.length - 1);
     await fahre(c.x + c.b / 2, c.y + c.hh / 2, 800);
   });

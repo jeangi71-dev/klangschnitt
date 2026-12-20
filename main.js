@@ -78,7 +78,7 @@ function fenster() {
     });
     ipcMain.handle('test-maus', (_e, typ, x, y, opt = {}) => {
       const z = win.webContents.getZoomFactor();
-      win.webContents.sendInputEvent({ type: typ, x: Math.round(x * z), y: Math.round(y * z), button: opt.button || 'left', clickCount: opt.clickCount || 1, modifiers: opt.modifiers || [] });
+      win.webContents.sendInputEvent({ type: typ, x: Math.round(x * z), y: Math.round(y * z), button: opt.button || 'left', clickCount: opt.clickCount || 1, modifiers: opt.modifiers || [], ...(typ === 'mouseWheel' ? { deltaX: 0, deltaY: opt.deltaY || 0, canScroll: true } : {}) });
     });
     ipcMain.handle('test-taste', (_e, typ, keyCode, modifiers = []) => win.webContents.sendInputEvent({ type: typ, keyCode, modifiers }));
     ipcMain.handle('test-datei', (_e, datei, daten) => { fs.writeFileSync(datei, Buffer.from(daten)); return true; });
