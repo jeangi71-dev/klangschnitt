@@ -191,12 +191,17 @@ const lies = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); 
 const schreib = (f, d) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(d, null, 2)); };
 
 // ---------- IPC ----------
+// Letzter Ordner beim Öffnen wird gemerkt (Wunsch 20.12.2026: nicht jedes Mal zurücksuchen)
+const ORDNER_DATEI = () => path.join(app.getPath('userData'), 'letzter-ordner.json');
 ipcMain.handle('oeffnen-dialog', async (_e, mehrere) => {
+  const letzter = lies(ORDNER_DATEI(), {}).ordner;
   const r = await dialog.showOpenDialog(win, {
+    ...(letzter && fs.existsSync(letzter) ? { defaultPath: letzter } : {}),
     title: mehrere ? 'Mehrere Musikdateien wählen' : 'Musikdatei öffnen',
     properties: mehrere ? ['openFile', 'multiSelections'] : ['openFile'],
     filters: [{ name: 'Musik', extensions: ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'aif', 'aiff', 'aifc', 'wma'] }, { name: 'Alle Dateien', extensions: ['*'] }],
   });
+  if (!r.canceled && r.filePaths[0]) try { schreib(ORDNER_DATEI(), { ordner: path.dirname(r.filePaths[0]) }); } catch {}
   return r.canceled ? [] : r.filePaths;
 });
 ipcMain.handle('ordner-dialog', async () => {
@@ -212,6 +217,7 @@ ipcMain.handle('speichern-dialog', async (_e, vorschlag, format) => {
   return r.canceled ? null : r.filePath;
 });
 ipcMain.handle('laden', async (_e, datei) => {
+  try { if (datei && fs.existsSync(datei)) schreib(ORDNER_DATEI(), { ordner: path.dirname(datei) }); } catch {}
   const [i, daten] = await Promise.all([info(datei), pcm(datei)]);
   return { ...i, name: path.basename(datei), pfad: datei, daten };
 });
