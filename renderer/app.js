@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const ton = new Ton.Spieler();
 
 const STANDARD = { start: 0, ende: 0, lautDb: 0, tempo: 1, einblenden: 0, ausblenden: 0, effektAnfang: 'kein', effektEnde: 'kein', normalisieren: 'aus', kurveEin: 'sinus', kurveAus: 'sinus', kurveUeber: 'sinus',
-  teile: [], uebergang: 0.5, marken: [], zaehler: 0 };
+  teile: [], uebergang: 0.5, marken: [], zaehler: 0, stumm: [], solo: [] };
 let E = { ...STANDARD };
 // Teile: { q, z (Quelle in s), nr (Nummer/Farbe) }. Markierungen: { a, b, nr }.
 const FARBEN = ['#2fbf8a', '#f0b44a', '#ff6b9a', '#5bc0eb', '#c38bff', '#ff9f43', '#7ed957', '#4f8cff'];
@@ -13,7 +13,10 @@ let kopfA = 0;        // Abspielposition in den zusammengesetzten Teilen (s, vor
 let arr = null;       // zusammengesetzte Teile als AudioBuffer (Tempo 100 %)
 let arrSchluessel = '';
 const hatTeile = () => E.teile.length > 0;
-const teilSchluessel = () => JSON.stringify([E.teile.map((t) => [t.s || 0, t.q, t.z, t.g || 0, t.f || 1]), E.uebergang, E.kurveUeber]);
+// Spur stumm (M) oder solo (S) wie in WaveLab: Teile stummer Spuren klingen nicht, bleiben aber an ihrem Platz
+const spurStumm = (s) => ((E.solo || []).length ? !(E.solo || []).includes(s) : (E.stumm || []).includes(s));
+const teileWirk = () => E.teile.map((t) => (spurStumm(t.s || 0) ? { ...t, g: -90 } : t));
+const teilSchluessel = () => JSON.stringify([teileWirk().map((t) => [t.s || 0, t.q, t.z, t.g || 0, t.f || 1]), E.uebergang, E.kurveUeber]);
 // Muss ffmpeg rechnen? (Tempo oder ein Teil mit eigenem Tempo)
 const mussStrecken = () => E.tempo !== 1 || E.teile.some((t) => Math.abs((t.f || 1) - 1) > 0.0005);
 // Anfang jedes Teils im Ergebnis (s, vor dem Tempo)
@@ -28,7 +31,7 @@ function quelleVon(a) {
 function arrAktuell() {
   if (!hatTeile() || !orig) { arr = null; arrSchluessel = ''; return; }
   const k = teilSchluessel();
-  if (k !== arrSchluessel) { arr = Ton.zusammensetzen(ton.ctx, quellen.map((q) => q.buf), E.teile, E.uebergang, E.kurveUeber); arrSchluessel = k; }
+  if (k !== arrSchluessel) { arr = Ton.zusammensetzen(ton.ctx, quellen.map((q) => q.buf), teileWirk(), E.uebergang, E.kurveUeber); arrSchluessel = k; }
 }
 let datei = null;     // { pfad, name, dauer, kbit }
 let orig = null;      // AudioBuffer
@@ -139,7 +142,7 @@ function tempoVorbereiten() {
   const t = E.tempo;
   const pfad = datei.pfad;
   if (rechnet && rechnet.k === k) return rechnet.p;
-  const p = ks.gestreckt(hatTeile() ? quellen.map((q) => q.pfad) : pfad, t, hatTeile() ? E.teile.map(({ s, q, z, g, f }) => ({ s: s || 0, q, z, g: g || 0, f: f || 1 })) : null, E.uebergang, E.kurveUeber).then((u8) => {
+  const p = ks.gestreckt(hatTeile() ? quellen.map((q) => q.pfad) : pfad, t, hatTeile() ? teileWirk().map(({ s, q, z, g, f }) => ({ s: s || 0, q, z, g: g || 0, f: f || 1 })) : null, E.uebergang, E.kurveUeber).then((u8) => {
     if (!datei || datei.pfad !== pfad) return;
     if (gestreckt.size > 3) gestreckt.delete(gestreckt.keys().next().value);
     gestreckt.set(k, Ton.zuPuffer(ton.ctx, u8));
@@ -533,6 +536,15 @@ function streifenZeichnen() {
     sg.fillStyle = '#959aa5'; sg.font = '11px Segoe UI';
     const n = quellen[k] ? quellen[k].name.replace(/\.[^.]+$/, '') : '';
     sg.fillText(`${BUCHST[k]} · ${n.length > 12 ? n.slice(0, 11) + '…' : n}`, 10, y + 34);
+    // Knöpfe M (stumm) und S (solo) wie in WaveLab
+    for (const [i, buchst, an, farbeAn] of [[0, 'M', (E.stumm || []).includes(k), '#e0a030'], [1, 'S', (E.solo || []).includes(k), '#3fb950']]) {
+      const bx = 10 + i * 26, by = y + 44;
+      if (by + 16 > y + spurH - 2) break;
+      sg.fillStyle = an ? farbeAn : '#3a3e46'; sg.fillRect(bx, by, 22, 16);
+      sg.strokeStyle = '#555b66'; sg.lineWidth = 1; sg.strokeRect(bx + 0.5, by + 0.5, 21, 15);
+      sg.fillStyle = an ? '#111' : '#d0d4da'; sg.font = 'bold 11px Segoe UI'; sg.textAlign = 'center';
+      sg.fillText(buchst, bx + 11, by + 12); sg.textAlign = 'left';
+    }
   }
   sg.fillStyle = '#111'; sg.fillRect(SPURKOPF - 1, 0, 1, h);
   // Lineal mit Takten (Tempo von Lied A) oder Sekunden
@@ -573,7 +585,7 @@ function streifenZeichnen() {
       const a = r[k].x, b = Math.min(r[k].x + L.d * pps, r[k - 1].x + r[k - 1].b);
       if (b - a < 3) continue;
       for (const o of [r[k - 1], r[k]]) {
-        sg.beginPath(); sg.moveTo(a, o.y + 18); sg.lineTo(b, o.y + o.hh); sg.moveTo(a, o.y + o.hh); sg.lineTo(b, o.y + 18); sg.stroke();
+        sg.beginPath(); sg.moveTo(a, o.y + 6); sg.lineTo(b, o.y + o.hh - 16); sg.moveTo(a, o.y + o.hh - 16); sg.lineTo(b, o.y + 6); sg.stroke();
       }
     }
     sg.globalAlpha = 1;
@@ -585,7 +597,7 @@ function streifenZeichnen() {
     sg.strokeStyle = '#ffffff'; sg.lineWidth = 1.6;
     // Kurvenform wie gewählt (Lautstärke 0 unten, 1 oben)
     const linie = (x1, breite, o, k, rein) => {
-      const kf = Ton.kurve(k), oben = o.y + 18, unten = o.y + o.hh;
+      const kf = Ton.kurve(k), oben = o.y + 6, unten = o.y + o.hh - 16;
       sg.beginPath();
       for (let s = 0; s <= 40; s++) {
         const u = s / 40, g = kf(rein ? u : 1 - u);
@@ -597,7 +609,7 @@ function streifenZeichnen() {
     if (ein > 1) linie(f.x, ein, f, E.kurveEin, true);
     const xe = l.x + l.b;
     if (aus > 1) linie(xe - aus, aus, l, E.kurveAus, false);
-    for (const [x, y] of [[f.x + ein, f.y + 18], [xe - aus, l.y + 18]]) {
+    for (const [x, y] of [[f.x + ein, f.y + 6], [xe - aus, l.y + 6]]) {
       sg.fillStyle = '#ffffff'; sg.beginPath(); sg.rect(x - 5, y - 5, 10, 10); sg.fill();
       sg.fillStyle = '#111'; sg.fillRect(x - 2, y - 2, 4, 4);
     }
@@ -623,36 +635,55 @@ function streifenZeichnen() {
   if (orig && r.length) {
     const t = hatTeile() ? kopfA : kopf - E.start;
     const x = xT(Math.max(0, Math.min(L.gesamt, t)));
-    sg.fillStyle = '#ffffff'; sg.fillRect(x - 0.5, 0, 1.5, h);
+    sg.fillStyle = '#e5383b'; sg.fillRect(x - 0.5, 0, 1.5, h);
     sg.beginPath(); sg.moveTo(x - 6, 0); sg.lineTo(x + 7, 0); sg.lineTo(x + 0.5, 8); sg.fill();
   }
 }
 
 function clipZeichnen(o, x, gewaehlt, mehrere) {
+  // Aussehen wie ein Clip in WaveLab: dunkelgrau, türkise Welle je Kanal (oben links, unten rechts),
+  // Name unten in der Mitte (gewählt: blau hinterlegt). Das kleine Farbfeld verbindet mit der Markierung oben.
   const { t, b, y, hh } = o;
-  const c = t.ganz ? '#3d8bff' : farbe(t.nr);
-  const alpha = sg.globalAlpha;
-  sg.fillStyle = c; sg.globalAlpha = alpha * 0.2; sg.fillRect(x, y, b, hh);
-  sg.globalAlpha = alpha * 0.55; sg.fillRect(x, y, b, 15); sg.globalAlpha = alpha;
-  sg.strokeStyle = gewaehlt ? '#ffffff' : c; sg.lineWidth = gewaehlt ? 2 : 1;
+  const marke = t.ganz ? '#3d8bff' : farbe(t.nr);
+  const alpha0 = sg.globalAlpha;
+  if (spurStumm(t.s || 0)) sg.globalAlpha = alpha0 * 0.4;
+  sg.fillStyle = gewaehlt ? '#34373d' : '#2a2c30'; sg.fillRect(x, y, b, hh);
+  sg.strokeStyle = gewaehlt ? '#ffffff' : '#4a4e56'; sg.lineWidth = gewaehlt ? 2 : 1;
   sg.strokeRect(x + 0.5, y + 0.5, b - 1, hh - 1);
+  const unten = 16; // Platz für den Namen
+  const hw = (hh - unten - 4) / 2; // Höhe je Kanal
   const q = quellen[t.s || 0];
   if (q && b > 8) {
-    const n = Math.max(1, Math.floor((b - 4) / 2));
-    const key = `${t.s || 0}|${t.q}|${t.z}|${n}`;
-    let sp = miniCache.get(key);
-    if (!sp) { sp = Ton.spitzen(q.buf, t.q, t.z, n); miniCache.set(key, sp); if (miniCache.size > 300) miniCache.delete(miniCache.keys().next().value); }
-    sg.fillStyle = c;
-    const mitte = y + 15 + (hh - 15) / 2, hoch = (hh - 21) / 2;
-    for (let k = 0; k < n; k++) { const a = Math.max(0.5, sp[k] * hoch); sg.fillRect(x + 2 + k * 2, mitte - a, 1.3, a * 2); }
+    const n = Math.max(1, Math.floor(b - 2));
+    for (let kanal = 0; kanal < 2; kanal++) {
+      const key = `${t.s || 0}|${t.q}|${t.z}|${n}|${kanal}`;
+      let sp = miniCache.get(key);
+      if (!sp) { sp = Ton.spitzen(q.buf, t.q, t.z, n, kanal); miniCache.set(key, sp); if (miniCache.size > 400) miniCache.delete(miniCache.keys().next().value); }
+      const mitte = y + 2 + hw * kanal + hw / 2, hoch = hw / 2 - 1;
+      sg.fillStyle = '#3a3d43'; sg.fillRect(x + 1, mitte, b - 2, 1);
+      sg.fillStyle = '#20b4b9';
+      sg.beginPath();
+      sg.moveTo(x + 1, mitte);
+      for (let k = 0; k < n; k++) sg.lineTo(x + 1 + k, mitte - Math.max(0.5, sp[k] * hoch));
+      for (let k = n - 1; k >= 0; k--) sg.lineTo(x + 1 + k, mitte + Math.max(0.5, sp[k] * hoch));
+      sg.closePath(); sg.fill();
+    }
   }
-  sg.save(); sg.beginPath(); sg.rect(x, y, b, 15); sg.clip();
-  sg.font = 'bold 11px Segoe UI'; sg.fillStyle = '#ffffff';
+  // Name unten in der Mitte
   const text = t.ganz ? 'Ganzes Lied' : `${mehrere ? BUCHST[t.s || 0] + ' · ' : ''}${t.nr}  ${zeit(t.q)}`;
   const tempo = Math.abs((t.f || 1) - 1) > 0.0005 ? `  ♩ ${Math.round(t.f * 100)} %` : '';
   const laut = t.g ? `  ${t.g > 0 ? '+' : ''}${t.g.toFixed(1).replace('.', ',')} dB` : '';
-  sg.fillText(text + tempo + laut, x + 5, y + 11.5);
+  const voll = text + tempo + laut;
+  sg.save(); sg.beginPath(); sg.rect(x + 1, y, b - 2, hh); sg.clip();
+  sg.font = '11px Segoe UI';
+  const tb = sg.measureText(voll).width + 20;
+  const tx = x + Math.max(2, (b - tb) / 2), ty = y + hh - unten + 1;
+  if (gewaehlt) { sg.fillStyle = '#1f4f9e'; sg.fillRect(tx, ty, tb, 14); }
+  sg.fillStyle = marke; sg.fillRect(tx + 4, ty + 3, 8, 8);
+  sg.fillStyle = gewaehlt ? '#ffffff' : '#d6d9de';
+  sg.fillText(voll, tx + 16, ty + 11);
   sg.restore();
+  sg.globalAlpha = alpha0;
 }
 
 function einfuegeStelle(x, r) {
@@ -672,12 +703,29 @@ function blendGriff(x, y) {
   if (!r.length) return null;
   const f = r[0], l = r[r.length - 1];
   const xe = f.x + E.einblenden * E.tempo * pps, xa = l.x + l.b - E.ausblenden * E.tempo * pps;
-  if (Math.abs(x - xe) < 8 && Math.abs(y - (f.y + 18)) < 9) return { art: 'ein', o: f, pps };
-  if (Math.abs(x - xa) < 8 && Math.abs(y - (l.y + 18)) < 9) return { art: 'aus', o: l, pps };
+  if (Math.abs(x - xe) < 8 && Math.abs(y - (f.y + 6)) < 9) return { art: 'ein', o: f, pps };
+  if (Math.abs(x - xa) < 8 && Math.abs(y - (l.y + 6)) < 9) return { art: 'aus', o: l, pps };
   return null;
 }
 sv.addEventListener('pointerdown', (ev) => {
   if (!orig || ev.button !== 0) return;
+  // Knöpfe M/S im Spurkopf
+  if (ev.offsetX < SPURKOPF) {
+    const { spurH, spuren } = streifenLayout(sv.clientWidth);
+    const k = Math.floor((ev.offsetY - LINEAL - 2) / spurH);
+    const by = LINEAL + 2 + k * spurH + 44;
+    if (k >= 0 && k < spuren && ev.offsetY >= by && ev.offsetY <= by + 16) {
+      const feld = ev.offsetX >= 10 && ev.offsetX < 32 ? 'stumm' : ev.offsetX >= 36 && ev.offsetX < 58 ? 'solo' : null;
+      if (feld) {
+        merken();
+        const liste = E[feld] = [...(E[feld] || [])];
+        const i = liste.indexOf(k);
+        if (i >= 0) liste.splice(i, 1); else liste.push(k);
+        teileGeaendert();
+      }
+    }
+    return;
+  }
   const bg = blendGriff(ev.offsetX, ev.offsetY);
   if (bg) { merken(); sv.setPointerCapture(ev.pointerId); streifenZug = { blende: bg.art, o: bg.o, pps: bg.pps }; return; }
   if (!hatTeile()) return;
@@ -967,7 +1015,7 @@ function linealMenue() {
   const einB = Math.max(14, E.einblenden * E.tempo * pps), ausB = Math.max(14, E.ausblenden * E.tempo * pps);
   if (erster && x < o.x + einB) kmenu(ev.clientX, ev.clientY, fadeMenue('ein'));
   else if (letzter && x > o.x + o.b - ausB) kmenu(ev.clientX, ev.clientY, fadeMenue('aus'));
-  else if (y < o.y + 15) kmenu(ev.clientX, ev.clientY, effekteMenue());
+  else if (y > o.y + o.hh - 16) kmenu(ev.clientX, ev.clientY, effekteMenue());
   else if (y < o.y + o.hh / 2) kmenu(ev.clientX, ev.clientY, clipsMenue(o));
   else kmenu(ev.clientX, ev.clientY, aktiverClipMenue(o));
 });
@@ -1540,7 +1588,7 @@ async function speichern() {
   $('speichernKnoepfe').hidden = true;
   $('speichernModal').hidden = false;
   try {
-    zuletzt = await ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format);
+    zuletzt = await ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format);
     $('balken').style.width = '100%';
     $('speichernTitel').textContent = 'Gespeichert';
     $('imOrdner').hidden = false;
@@ -1650,4 +1698,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, streifenLayout, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, streifenLayout, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };

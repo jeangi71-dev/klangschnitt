@@ -56,3 +56,5 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Test Montage/Menüs: `test/ui-montage.js`.
 - Erklärvideo von 1.3.1 zeigt noch das alte Aussehen; neues Video folgt (echte Aufnahme, Stimme Katja Neural).
 - Update bereit (1.4.1, Wunsch: oben zu klein): grosses Fenster in der Mitte mit «Jetzt neu starten» / «Später». Filmmodus --test-film=1 (nur Prüfmodus): Bildaufnahme mit Zeitstempeln, echte Maus-/Tastenereignisse, für das Erklärvideo.
+- Aussehen näher an WaveLab (1.4.2, nach Vergleich mit dem Handbuchbild): türkise Clips (kleines Farbfeld = Markierung oben), roter Abspielzeiger, Knöpfe M (stumm) und S (solo) im Spurkopf. Stumm/Solo: Teile behalten ihren Platz, klingen aber nicht (`teileWirk`, g = −90 dB), auch beim Speichern. Test: `electron . --test-film=1 --test-js=test/ui-spuren.js`.
+- Clips wie im Handbuchbild mit Musik: dunkelgrau, türkise Welle je Kanal (oben links, unten rechts), Name unten Mitte (gewählt blau). Rechtsklick auf den Namen = Menü «Effekte».

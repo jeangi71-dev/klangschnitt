@@ -333,9 +333,10 @@ function einsatz(buf, t, fenster = 0.35) {
 }
 
 // Spitzenwerte eines Abschnitts (für die kleinen Wellenformen der Teile)
-function spitzen(buf, q, z, n) {
-  const l = buf.getChannelData(0);
-  const r = buf.getChannelData(1);
+// kanal: 0 = links, 1 = rechts, sonst beide
+function spitzen(buf, q, z, n, kanal) {
+  const l = buf.getChannelData(kanal === 1 && buf.numberOfChannels > 1 ? 1 : 0);
+  const r = buf.numberOfChannels > 1 && kanal !== 0 ? buf.getChannelData(1) : l;
   const a0 = Math.floor(q * SR), a1 = Math.min(l.length, Math.floor(z * SR));
   const out = new Float32Array(Math.max(1, n));
   const pro = (a1 - a0) / out.length;
