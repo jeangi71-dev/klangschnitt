@@ -328,6 +328,7 @@ function zeichnen() {
     g.fillRect(x + 0.5, mitte - a, balken - 1.2, a * 2);
   }
   rasterZeichnen(w, h);
+  abschnitteZeichnen(w);
   if (haupt) {
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(0, 0, x1, h);
@@ -400,6 +401,26 @@ function zeichnen() {
     }
   }
   streifenZeichnen();
+}
+
+// Abschnitte (Intro, Strophe, Refrain …) als farbiges Band unter den Taktzahlen
+const ABSCHNITT_FARBE = { Intro: '#8a93a3', Schluss: '#8a93a3', Strophe: '#5bc0eb', Refrain: '#f0b44a', Bridge: '#c38bff', 'Überleitung': '#7ed957', Zwischenteil: '#ff9f43' };
+function abschnitteZeichnen(w) {
+  const ab = sicht().ablauf;
+  if (!ab || !ab.abschnitte.length) return;
+  g.font = 'bold 11px Segoe UI';
+  g.textBaseline = 'middle';
+  for (const s of ab.abschnitte) {
+    const x1 = Math.max(0, xVon(s.a, w)), x2 = Math.min(w, xVon(s.b, w));
+    if (x2 <= x1) continue;
+    g.fillStyle = ABSCHNITT_FARBE[s.art] || '#ff9f43';
+    g.globalAlpha = 0.92;
+    g.beginPath(); g.roundRect(x1 + 1, 21, Math.max(1, x2 - x1 - 2), 16, 3); g.fill();
+    g.globalAlpha = 1;
+    const tw = g.measureText(s.name).width;
+    if (x2 - x1 > tw + 10) { g.fillStyle = '#111317'; g.fillText(s.name, x1 + 6, 29.5); }
+  }
+  g.textBaseline = 'alphabetic';
 }
 
 // Takt-Raster: Schläge fein, Taktanfänge (Eins) deutlich mit Taktnummer
@@ -800,7 +821,7 @@ function clipZeichnen(o, x, gewaehlt, mehrere) {
     }
   }
   // Name unten in der Mitte
-  const text = t.ganz ? 'Ganzes Lied' : `${mehrere ? BUCHST[t.s || 0] + ' · ' : ''}${t.nr}  ${zeit(t.q)}`;
+  const text = t.ganz ? 'Ganzes Lied' : t.titel ? `${t.nr}  ${t.titel}` : `${mehrere ? BUCHST[t.s || 0] + ' · ' : ''}${t.nr}  ${zeit(t.q)}`;
   const tempo = Math.abs((t.f || 1) - 1) > 0.0005 ? `  ♩ ${Math.round(t.f * 100)} %` : '';
   const laut = t.g ? `  ${t.g > 0 ? '+' : ''}${t.g.toFixed(1).replace('.', ',')} dB` : '';
   const voll = text + tempo + laut;
@@ -1444,6 +1465,44 @@ $('entfernen').addEventListener('click', () => {
   wahl = Math.min(wahl, E.teile.length - 1);
   teileGeaendert();
 });
+// ---------- Lied kürzen: Ablauf vorschlagen (Wunsch 20.12.2026) ----------
+// Lied A wird in Abschnitte zerlegt (Ton.ablauf); Ton.ablaufVorschlaege wählt, was wegfällt, so dass die
+// Sprünge musikalisch passen (gleiche Akkorde vor und nach dem Sprung). Danach «Passend machen» (Eins, Überblendung).
+let vorschlagListe = null, vorschlagNr = 0;
+async function ablaufHolen() {
+  const q = quellen[0];
+  if (!q.ablauf) {
+    $('laedt').hidden = false;
+    $('laedtText').textContent = 'Lied wird in Strophen und Refrains zerlegt …';
+    await new Promise((r) => setTimeout(r, 50));
+    try { q.ablauf = Ton.ablauf(q.buf, liedRaster(0)) || { abschnitte: [] }; } finally { $('laedt').hidden = true; }
+  }
+  return q.ablauf;
+}
+async function ablaufVorschlag(anders = false) {
+  if (!orig) return;
+  const ab = await ablaufHolen();
+  if (ab.abschnitte.length < 3) { meldung('In diesem Lied lassen sich keine Strophen und Refrains erkennen (kein deutlicher Takt).', 5000); return; }
+  const ziel = Number($('zielLaenge').value);
+  if (!anders || !vorschlagListe || vorschlagListe.ziel !== ziel) { vorschlagListe = { ziel, liste: Ton.ablaufVorschlaege(ab, ziel) }; vorschlagNr = 0; }
+  else vorschlagNr = (vorschlagNr + 1) % vorschlagListe.liste.length;
+  const v = vorschlagListe.liste[vorschlagNr];
+  if (!v) return;
+  merken();
+  const S = ab.abschnitte, laeufe = [];
+  for (const i of v.behalt) { const L = laeufe[laeufe.length - 1]; if (L && L[L.length - 1] === i - 1) L.push(i); else laeufe.push([i]); }
+  aktiv = 0; welle = null;
+  E.marken = [];
+  E.teile = laeufe.map((L) => ({ s: 0, q: S[L[0]].a, z: S[L[L.length - 1]].b, nr: ++E.zaehler, titel: L.length > 1 ? `${S[L[0]].name} … ${S[L[L.length - 1]].name}` : S[L[0]].name }));
+  wahl = -1; kopfA = 0;
+  const weg = S.filter((_, i) => !v.behalt.includes(i)).map((s) => s.name);
+  const pt = E.teile.length > 1 ? passendText(passendMachen()) : '';
+  teileGeaendert();
+  meldung(`Vorschlag ${vorschlagNr + 1}: ${zeit(dauerNeu(), false)} · weggelassen: ${weg.join(', ') || 'nichts'}${pt ? ' · ' + pt : ''}`, 8000);
+}
+$('ablaufVorschlag').addEventListener('click', () => ablaufVorschlag(false));
+$('ablaufAnders').addEventListener('click', () => ablaufVorschlag(true));
+
 $('aufloesen').addEventListener('click', () => {
   if (!hatTeile()) return;
   merken();
@@ -1846,4 +1905,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, streifenLayout, streifenTreffer, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten, tipp, zoomSetzen };
+window.__ks = { get E() { return E; }, alles, streifenLayout, streifenTreffer, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten, tipp, zoomSetzen, ablaufVorschlag, ablaufHolen };

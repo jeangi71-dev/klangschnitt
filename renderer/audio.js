@@ -619,4 +619,247 @@ class Spieler {
   }
 }
 
-window.Ton = { KURVEN, kurve, zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, rasterOrt, aufRaster, nullstelle, spitzen };
+
+// ---------- Ablauf eines Lieds: Intro, Strophe, Refrain, Bridge, Schluss (Wunsch 20.12.2026) ----------
+// Merkmale je Takt: Akkordfarbe (Tonklassen) und Klangfarbe (Bass/Mitte/Höhen). Abschnittsgrenzen dort, wo sich
+// beides deutlich ändert (Foote-Neuheit), bevorzugt nach 4/8/16 Takten. Gleiche Abschnitte = gleiche Akkordfolge.
+function chromaJeSchlag(buf, phase, P) {
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const D = 4, sr = SR / D;
+  const freqs = [];
+  for (let m = 33; m <= 93; m++) freqs.push(440 * Math.pow(2, (m - 69) / 12));
+  const ko = freqs.map((f) => 2 * Math.cos(2 * Math.PI * f / sr));
+  const n = Math.min(2048, Math.floor(P * sr * 0.9));
+  const fenster = Float32Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
+  const x = new Float32Array(n);
+  const out = [];
+  for (let t = phase; t < buf.duration; t += P) {
+    const a = Math.round(t * SR);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < D; k++) { const j = a + i * D + k; s += (l[j] || 0) + (r[j] || 0); } x[i] = s * fenster[i]; }
+    const c = new Float64Array(24);
+    for (let f = 0; f < freqs.length; f++) {
+      let s1 = 0, s2 = 0; const co = ko[f];
+      for (let i = 0; i < n; i++) { const s = x[i] + co * s1 - s2; s2 = s1; s1 = s; }
+      c[(f + 33) % 12 + (f + 33 >= 60 ? 12 : 0)] += Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - co * s1 * s2));
+    }
+    out.push(c);
+  }
+  return out;
+}
+const norm = (v) => { const n = Math.hypot(...v) || 1; return Array.from(v, (x) => x / n); };
+const cosin = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+
+function ablauf(buf, r) {
+  if (!r || !r.P) return null;
+  const P = r.P, T = 4 * P, d = buf.duration;
+  const e0 = r.takt0 - Math.floor(r.takt0 / T) * T;
+  const st = [];
+  for (let t = e0; t + T * 0.5 < d; t += T) st.push(t);
+  const nb = st.length;
+  if (nb < 16) return null;
+  // Akkordfarbe je Takt
+  const cs = chromaJeSchlag(buf, e0, P);
+  const C = st.map((_, k) => {
+    const lo = new Float64Array(12), hi = new Float64Array(12);
+    for (let b = 0; b < 4; b++) { const c = cs[4 * k + b]; if (c) for (let j = 0; j < 12; j++) { lo[j] += c[j]; hi[j] += c[12 + j]; } }
+    // Melodie (hohe Töne) zählt mehr: Strophe und Refrain haben oft dieselben Akkorde, aber eine andere Melodie
+    const a = norm(lo), h = norm(hi);
+    return norm([...a.map((v) => v * 0.6), ...h]);
+  });
+  // Klangfarbe je Takt: Pegel in acht Bändern (dB), je Band über das Lied standardisiert.
+  // Die Stimme (1–3 kHz) unterscheidet Strophe und Refrain oft deutlicher als die Akkorde.
+  const l = buf.getChannelData(0), rr = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const kanten = [100, 200, 400, 800, 1600, 3200, 6400].map((f) => 1 - Math.exp(-2 * Math.PI * f / SR));
+  const NB = 8, band = st.map(() => new Float64Array(NB + 1));
+  const y = new Float64Array(7);
+  let k = 0;
+  const ende = st.map((t) => Math.min(l.length, Math.round((t + T) * SR)));
+  for (let i = Math.round(st[0] * SR); i < ende[nb - 1]; i++) {
+    while (k < nb - 1 && i >= ende[k]) k++;
+    const x = (l[i] + rr[i]) / 2;
+    for (let q = 0; q < 7; q++) y[q] += kanten[q] * (x - y[q]);
+    const b = band[k];
+    b[0] += y[0] * y[0];
+    for (let q = 1; q < 7; q++) { const v = y[q] - y[q - 1]; b[q] += v * v; }
+    const v = x - y[6]; b[7] += v * v; b[NB]++;
+  }
+  const db = band.map((b) => Array.from({ length: NB }, (_, j) => 10 * Math.log10(b[j] / Math.max(1, b[NB]) + 1e-12)));
+  const laut = db.map((v) => 10 * Math.log10(v.reduce((s, x) => s + Math.pow(10, x / 10), 0)));
+  const zb = Array.from({ length: NB }, (_, j) => { const v = db.map((x) => x[j]); const m = v.reduce((s, x) => s + x, 0) / nb; const sd = Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / nb) || 1; return v.map((x) => (x - m) / sd); });
+  const E = db.map((_, i) => zb.map((b) => b[i]));
+  // Ähnlichkeit: Akkorde über 2 Takte, Klang über Abstand
+  const sc = (i, j) => (i + 1 < nb && j + 1 < nb ? (cosin(C[i], C[j]) + cosin(C[i + 1], C[j + 1])) / 2 : cosin(C[i], C[j]));
+  const SC = Array.from({ length: nb }, (_, i) => Float32Array.from({ length: nb }, (_, j) => sc(i, j)));
+  const se = (i, j) => { let s = 0; for (let q = 0; q < NB; q++) s += (E[i][q] - E[j][q]) ** 2; return Math.exp(-s / NB); };
+  const alle = [];
+  for (let i = 0; i < nb; i += 2) for (let j = i + 4; j < nb; j += 3) alle.push(SC[i][j]);
+  alle.sort((x, y) => x - y);
+  const med = alle[Math.floor(alle.length * 0.5)], hoch = alle[Math.floor(alle.length * 0.92)];
+  const zc = (s) => (s - med) / Math.max(1e-3, hoch - med);
+  // Neuheit an jeder Taktgrenze (Schachbrett-Kern ±4 Takte)
+  const L = 4, nov = new Float32Array(nb + 1);
+  for (let b = 2; b < nb - 1; b++) {
+    let s = 0, w = 0;
+    for (let i = Math.max(0, b - L); i < Math.min(nb, b + L); i++) for (let j = Math.max(0, b - L); j < Math.min(nb, b + L); j++) {
+      if (i === j) continue;
+      const g = (i < b) === (j < b) ? 1 : -1;
+      const v = 0.5 * zc(SC[i][j]) + 0.5 * (se(i, j) * 2 - 1) * 1.5;
+      s += g * v; w++;
+    }
+    // deutlicher Lautstärkesprung (z. B. leise Strophe → voller Refrain) zählt zusätzlich
+    const lv = (laut[b - 2] + laut[b - 1]) / 2, ln = (laut[b] + laut[Math.min(nb - 1, b + 1)]) / 2;
+    nov[b] = Math.max(0, s / w) + Math.min(0.6, Math.max(0, Math.abs(ln - lv) - 3) / 8);
+  }
+  const nm = Math.max(...nov) || 1;
+  for (let b = 0; b <= nb; b++) nov[b] /= nm;
+  // Einteilung: beste Grenzen (dynamische Programmierung), Abschnitte 4–24 Takte, 8/16 bevorzugt
+  const bonus = (len) => (len % 8 === 0 ? 0.35 : len % 4 === 0 ? 0.2 : len % 2 === 0 ? 0.05 : 0);
+  const best = new Float64Array(nb + 1).fill(-1e9), von = new Int32Array(nb + 1).fill(-1);
+  best[0] = 0;
+  for (let b = 1; b <= nb; b++) {
+    for (let len = 2; len <= 16 && len <= b; len++) {
+      const a = b - len;
+      if (best[a] < -1e8) continue;
+      if (len < 4 && a !== 0 && b !== nb) continue;
+      const v = best[a] + (b < nb ? nov[b] * 2 : 0) + bonus(len) - 0.42;
+      if (v > best[b]) { best[b] = v; von[b] = a; }
+    }
+  }
+  const grenzen = [];
+  for (let b = nb; b > 0; b = von[b]) grenzen.unshift(b);
+  grenzen.unshift(0);
+  const seg = [];
+  for (let i = 0; i + 1 < grenzen.length; i++) seg.push({ i0: grenzen[i], i1: grenzen[i + 1] });
+  // Ähnlichkeit zweier Abschnitte: Takt für Takt ab Anfang
+  const segSim = (A, B) => {
+    const la = A.i1 - A.i0, lb = B.i1 - B.i0;
+    if (Math.min(la, lb) / Math.max(la, lb) < 0.45) return -9;
+    let best = -9;
+    for (const o of [0, -1, 1]) {
+      let s = 0, n = 0;
+      for (let q = 0; q < Math.min(la, lb); q++) { const i = A.i0 + q, j = B.i0 + q + o; if (j < B.i0 || j >= B.i1) continue; s += zc(SC[i][j]); n++; }
+      if (n >= 2) best = Math.max(best, s / n);
+    }
+    // anderes Klangprofil (Stimme, Fülle, Lautstärke) = anderer Abschnitt
+    let dk = 0;
+    for (let q = 0; q < NB; q++) { let sa = 0, sb = 0; for (let i = A.i0; i < A.i1; i++) sa += E[i][q]; for (let i = B.i0; i < B.i1; i++) sb += E[i][q]; dk += Math.abs(sa / la - sb / lb); }
+    return best - Math.max(0, dk / NB - 0.35) * 1.6;
+  };
+  // Gruppen bilden (gleiche Akkordfolge)
+  const gr = seg.map((_, i) => i);
+  const finde = (i) => (gr[i] === i ? i : (gr[i] = finde(gr[i])));
+  const paare = [];
+  for (let i = 0; i < seg.length; i++) for (let j = i + 1; j < seg.length; j++) paare.push([segSim(seg[i], seg[j]), i, j]);
+  paare.sort((x, y) => y[0] - x[0]);
+  if (typeof globalThis.__PAARE === "object") globalThis.__PAARE.push(paare.map(([s, i, j]) => [Math.round(s * 100) / 100, i, j]));
+  const simM = {}; for (const [s, i, j] of paare) simM[i + ',' + j] = s;
+  const sm = (i, j) => simM[Math.min(i, j) + ',' + Math.max(i, j)];
+  for (const [s, i, j] of paare) {
+    if (s <= 0.6) break;
+    const gi = finde(i), gj = finde(j);
+    if (gi === gj) continue;
+    const A = seg.map((_, q) => q).filter((q) => finde(q) === gi), B = seg.map((_, q) => q).filter((q) => finde(q) === gj);
+    let m = 0; for (const p of A) for (const q of B) m += sm(p, q);
+    if (m / (A.length * B.length) > 0.45) gr[gj] = gi;
+  }
+  // Nebeneinander liegende kurze Einzelstücke (z. B. ein Anstieg in 4-Takt-Schritten) zu einem Abschnitt zusammenfassen
+  {
+    const anz = {}; seg.forEach((_, i) => { anz[finde(i)] = (anz[finde(i)] || 0) + 1; });
+    for (let i = seg.length - 2; i >= 0; i--) {
+      const A = seg[i], B = seg[i + 1];
+      if (anz[finde(i)] === 1 && anz[finde(i + 1)] === 1 && A.i1 - A.i0 < 8 && B.i1 - B.i0 < 8 && B.i1 - A.i0 <= 16) { A.i1 = B.i1; seg.splice(i + 1, 1); gr.splice(i + 1, 1); for (let q = 0; q < gr.length; q++) if (gr[q] > i) gr[q]--; }
+    }
+  }
+  seg.forEach((s, i) => {
+    s.g = finde(i);
+    s.laut = 0; for (let k = s.i0; k < s.i1; k++) s.laut += laut[k]; s.laut /= s.i1 - s.i0;
+    s.a = i === 0 ? 0 : st[s.i0];
+    s.b = s.i1 >= nb ? d : st[s.i1];
+  });
+  const lmit = seg.reduce((s, x) => s + x.laut, 0) / seg.length;
+  const gruppen = {};
+  for (const s of seg) (gruppen[s.g] = gruppen[s.g] || []).push(s);
+  const wdh = Object.values(gruppen).filter((g) => g.length >= 2);
+  let refrain = null;
+  for (const g of wdh) {
+    const w = g.reduce((s, x) => s + x.laut, 0) / g.length - lmit + 1.2 * g.length + (g.some((x) => x === seg[seg.length - 1] || x === seg[seg.length - 2]) ? 1 : 0);
+    if (!refrain || w > refrain.w) refrain = { g, w };
+  }
+  const name = {};
+  if (refrain) for (const s of refrain.g) name[seg.indexOf(s)] = 'Refrain';
+  const andere = wdh.filter((g) => !refrain || g !== refrain.g).sort((x, y) => seg.indexOf(x[0]) - seg.indexOf(y[0]));
+  andere.forEach((g, n) => {
+    // Gruppe direkt vor dem Refrain = Überleitung, sonst Strophe
+    const vor = refrain && g.filter((s) => name[seg.indexOf(s) + 1] === 'Refrain').length >= g.length / 2 && n > 0;
+    const art = vor ? 'Überleitung' : n === 0 ? 'Strophe' : 'Zwischenteil';
+    for (const s of g) name[seg.indexOf(s)] = art;
+  });
+  const ersterRef = seg.findIndex((_, i) => name[i] === 'Refrain');
+  seg.forEach((s, i) => {
+    if (name[i]) return;
+    if (i === 0) name[i] = 'Intro';
+    else if (i === seg.length - 1) name[i] = 'Schluss';
+    else if (ersterRef >= 0 && i > ersterRef) name[i] = 'Bridge';
+    // vor dem ersten Refrain: kurz und direkt nach dem Intro = noch Intro, lang = Strophe, sonst Überleitung
+    else if (s.i1 - s.i0 >= 8) name[i] = andere.length ? 'Zwischenteil' : 'Strophe';
+    else name[i] = name[i - 1] === 'Intro' ? 'Intro' : 'Überleitung';
+  });
+  const zaehl = {};
+  const mehrfach = {};
+  seg.forEach((_, i) => { mehrfach[name[i]] = (mehrfach[name[i]] || 0) + 1; });
+  return {
+    takte: st, P,
+    abschnitte: seg.map((s, i) => {
+      zaehl[name[i]] = (zaehl[name[i]] || 0) + 1;
+      return { a: s.a, b: s.b, art: name[i], name: mehrfach[name[i]] > 1 && !/^(Intro|Schluss)$/.test(name[i]) ? `${name[i]} ${zaehl[name[i]]}` : name[i], gruppe: s.g, takte: s.i1 - s.i0, laut: s.laut, kopf: [s.i0, Math.min(nb - 1, s.i0 + 1)], schwanz: [Math.max(s.i0, s.i1 - 2), s.i1 - 1] };
+    }),
+    // Ähnlichkeit zweier Takte (für saubere Sprünge)
+    sim: (i, j) => zc(SC[i][j]),
+  };
+}
+
+// Kürzungsvorschläge: Abschnitte in Originalreihenfolge weglassen, bis die Ziellänge passt.
+// Ein Sprung ist gut, wenn das Ende vor dem Sprung so klingt wie das, was im Original vor dem Ziel stand,
+// und der Anfang des Ziels so wie das, was im Original nach dem Absprung kam (z. B. Refrain 1 → Bridge statt Refrain 2 → Bridge).
+function ablaufVorschlaege(ab, ziel) {
+  const S = ab.abschnitte, n = S.length;
+  if (n < 3) return [];
+  const sprung = (i, j) => {
+    if (j === i + 1) return 0;
+    const t1 = ab.sim(S[i].schwanz[1], S[j - 1].schwanz[1]), t0 = ab.sim(S[i].schwanz[0], S[j - 1].schwanz[0]);
+    const k0 = ab.sim(S[i + 1].kopf[0], S[j].kopf[0]), k1 = ab.sim(S[i + 1].kopf[1], S[j].kopf[1]);
+    const s = (t0 + t1 + k0 + k1) / 4;
+    const gleich = S[i].gruppe === S[j - 1].gruppe || S[i + 1].gruppe === S[j].gruppe;
+    return 0.35 + Math.max(0, 1 - Math.max(0, s)) * 1.6 - (gleich ? 0.5 : 0);
+  };
+  const letzterRef = S.map((s) => s.art).lastIndexOf('Refrain');
+  const mitte = n - 2, alle = [];
+  const grenze = Math.min(mitte, 16);
+  for (let m = 0; m < 1 << grenze; m++) {
+    const behalt = [0];
+    for (let k = 0; k < grenze; k++) if (m & (1 << k)) behalt.push(k + 1);
+    for (let k = grenze + 1; k <= mitte; k++) behalt.push(k);
+    behalt.push(n - 1);
+    let dauer = 0, kosten = 0;
+    for (let q = 0; q < behalt.length; q++) {
+      const s = S[behalt[q]];
+      dauer += s.b - s.a;
+      if (q) kosten += sprung(behalt[q - 1], behalt[q]);
+    }
+    const abw = (dauer - ziel) / ziel;
+    kosten += Math.abs(abw) * 12 + (abw > 0.08 ? (abw - 0.08) * 20 : 0);
+    const refs = behalt.filter((i) => S[i].art === 'Refrain').length;
+    if (letzterRef >= 0 && !refs) kosten += 4;
+    if (letzterRef >= 0 && !behalt.includes(letzterRef)) kosten += 1.2;
+    // Abwechslung: verschiedene Abschnittsarten behalten; ein Refrain schon vor dem letzten, wenn das Lied mehrere hat
+    kosten -= 0.35 * new Set(behalt.map((i) => S[i].art)).size;
+    if (S.filter((s) => s.art === 'Refrain').length >= 2 && refs < 2) kosten += 0.8;
+    // die erste Strophe gehört dazu (wie bei Radio-Fassungen: Intro, Strophe, Refrain … Schluss)
+    if (S.some((s) => s.art === 'Strophe') && !behalt.some((i) => S[i].art === 'Strophe')) kosten += 0.9;
+    alle.push({ behalt, dauer, kosten });
+  }
+  alle.sort((x, y) => x.kosten - y.kosten);
+  return alle.slice(0, 12);
+}
+
+window.Ton = { KURVEN, kurve, zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, rasterOrt, aufRaster, nullstelle, spitzen, ablauf, ablaufVorschlaege };
