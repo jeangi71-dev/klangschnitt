@@ -8,6 +8,9 @@ let E = { ...STANDARD };
 // Teile: { q, z (Quelle in s), nr (Nummer/Farbe) }. Markierungen: { a, b, nr }.
 const FARBEN = ['#2fbf8a', '#f0b44a', '#ff6b9a', '#5bc0eb', '#c38bff', '#ff9f43', '#7ed957', '#4f8cff'];
 const farbe = (nr) => FARBEN[(nr - 1) % FARBEN.length];
+// Jedes Lied hat seine Farbe (Reiter, Welle, Spurkopf), damit man sofort sieht, in welchem Lied man ist (20.12.2026)
+const LIEDFARBEN = ['#4f8cff', '#ff6b9a', '#5bc0eb', '#c38bff', '#ff9f43', '#7ed957', '#f0b44a', '#2fbf8a'];
+const liedFarbe = (i) => LIEDFARBEN[i % LIEDFARBEN.length];
 let wahl = -1;        // gewählter Teil in der Leiste
 let kopfA = 0;        // Abspielposition in den zusammengesetzten Teilen (s, vor dem Tempo)
 let arr = null;       // zusammengesetzte Teile als AudioBuffer (Tempo 100 %)
@@ -125,6 +128,7 @@ async function laden(pfad) {
     if (v && v.schnitt) schneiden(v.schnitt, true);
     if (E.tempo !== 1) tempoVorbereiten();
     alles();
+    setTimeout(() => tipp('welle', 'Ziehe mit der Maus über die Welle, um einen Teil zu markieren. Mit dem Mausrad zoomst du hinein, um genauer zu schneiden.', cv), 600);
   } catch (e) {
     meldung('Diese Datei lässt sich nicht öffnen. ' + kurz(e));
   } finally {
@@ -198,6 +202,7 @@ function reiter() {
   quellen.forEach((q, i) => {
     const b = document.createElement('button');
     b.className = 'reiter' + (i === aktiv ? ' on' : '');
+    b.style.setProperty('--lf', liedFarbe(i));
     const k = document.createElement('i');
     k.textContent = BUCHST[i];
     b.append(k, q.name.replace(/\.[^.]+$/, ''));
@@ -233,6 +238,7 @@ async function weiteresLied(pfad) {
     welle = null;
     alles();
     meldung(`Lied ${BUCHST[aktiv]} geöffnet: markiere einen Teil und drücke «Als Teil übernehmen»`, 5000);
+    setTimeout(() => tipp('lieder', 'Mit den farbigen Reitern A und B wechselst du zwischen den Liedern. Jedes Lied hat seine eigene Farbe.', $('quellen')), 600);
   } catch (e) {
     meldung('Dieses Lied lässt sich nicht öffnen. ' + kurz(e));
   } finally {
@@ -245,8 +251,34 @@ const cv = $('welle');
 const g = cv.getContext('2d');
 let ziehen = null;
 
-function xVon(t, w) { return (t / sicht().dauer) * w; }
-function tVon(x, w) { return Math.max(0, Math.min(sicht().dauer, (x / w) * sicht().dauer)); }
+// Sichtbarer Ausschnitt der Welle in Sekunden (Mausrad zoomt, Wunsch 20.12.2026)
+function fenster() { const q = sicht(); return q.zoom || [0, q.dauer]; }
+function xVon(t, w) { const [a, b] = fenster(); return ((t - a) / (b - a)) * w; }
+function tVon(x, w) { const [a, b] = fenster(); return Math.max(0, Math.min(sicht().dauer, a + (x / w) * (b - a))); }
+function zoomSetzen(a, b) {
+  const q = sicht(), d = q.dauer;
+  if (b - a >= d - 0.01) q.zoom = null;
+  else {
+    if (a < 0) { b -= a; a = 0; }
+    if (b > d) { a -= b - d; b = d; }
+    q.zoom = [Math.max(0, a), Math.min(d, b)];
+  }
+  welle = null;
+  zoomLeiste();
+  zeitachse();
+  zoomLeiste();
+  zeichnen();
+}
+function zoomLeiste() {
+  const box = $('zoomLeiste');
+  const z = orig && sicht() && sicht().zoom;
+  box.hidden = !z;
+  if (!z) return;
+  const d = sicht().dauer;
+  $('zoomGriff').style.left = (z[0] / d) * 100 + '%';
+  $('zoomGriff').style.width = Math.max(1.5, ((z[1] - z[0]) / d) * 100) + '%';
+  $('zoomWert').textContent = 'Zoom ' + Math.round((d / (z[1] - z[0])) * 100) + ' %';
+}
 
 // Wo steht der Abspielkopf in der Originaldatei? { s: Lied, t: Zeit }
 function kopfQuelle() {
@@ -271,9 +303,15 @@ function zeichnen() {
   if (!orig) { streifenZeichnen(); return; }
   const balken = 4;
   const n = Math.floor(w / balken);
-  if (!welle || welle.length !== n) welle = Ton.wellenform(sicht().buf, n);
-  const haupt = hauptAnsicht();
   const kq = kopfQuelle();
+  // Beim Abspielen im Zoom mitblättern, damit der Abspielkopf sichtbar bleibt
+  if (sicht().zoom && ton.laeuft && kq.s === aktiv) {
+    const [za, zb] = sicht().zoom;
+    if (kq.t > zb || kq.t < za) { const sp = zb - za; sicht().zoom = null; zoomSetzen(kq.t - sp * 0.05, kq.t + sp * 0.95); return; }
+  }
+  const fk = fenster().join();
+  if (!welle || welle.length !== n || welle.fk !== fk) { welle = Ton.wellenform(sicht().buf, n, ...fenster()); welle.fk = fk; }
+  const haupt = hauptAnsicht();
   const xk = kq.s === aktiv ? xVon(kq.t, w) : -10;
   const x1 = haupt ? xVon(E.start, w) : 0, x2 = haupt ? xVon(E.ende, w) : w;
   const lA = haupt && E.effektAnfang !== 'kein' ? Math.min(Ton.effektLaenge(E.einblenden), dauerNeu()) * E.tempo : 0;
@@ -285,7 +323,7 @@ function zeichnen() {
     let f;
     if (x + balken < x1 || x > x2) f = '#3a3f4c';
     else if ((lA && x < xVon(E.start + lA, w)) || (lE && x > xVon(E.ende - lE, w))) f = '#9b8cff';
-    else f = haupt && x < xk ? '#7fb0ff' : '#4f8cff';
+    else f = haupt && x < xk ? '#7fb0ff' : liedFarbe(aktiv);
     g.fillStyle = f;
     g.fillRect(x + 0.5, mitte - a, balken - 1.2, a * 2);
   }
@@ -369,7 +407,8 @@ function rasterZeichnen(w, h) {
   const r = rasterAn() ? liedRaster(aktiv) : null;
   if (!r) return;
   const d = sicht().dauer;
-  const pxSchlag = (r.P / d) * w, pxTakt = 4 * pxSchlag;
+  const [fa, fb] = fenster();
+  const pxSchlag = (r.P / (fb - fa)) * w, pxTakt = 4 * pxSchlag;
   // Taktnummern gut lesbar (Rückmeldung 20.12.2026: «ich sehe gar keine Zahlen» – bei langen Liedern fehlten sie ganz):
   // nur jeden 1./2./4./8./… Takt beschriften, so dass mindestens 44 px Platz bleiben; weiss auf dunklem Schild.
   let jede = 1;
@@ -379,8 +418,10 @@ function rasterZeichnen(w, h) {
   let nr = 1;
   const erste = r.takt0 - Math.floor(r.takt0 / (4 * r.P)) * 4 * r.P;
   for (let t = erste; t < d; t += r.P) {
-    const x = (t / d) * w;
+    const x = xVon(t, w);
+    if (x > w + 2) break;
     const eins = Math.abs(((t - r.takt0) / (4 * r.P)) - Math.round((t - r.takt0) / (4 * r.P))) < 0.01;
+    if (x < -60) { if (eins) nr++; continue; }
     if (eins) {
       const mitZahl = (nr - 1) % jede === 0;
       if (mitZahl || pxTakt > 5) {
@@ -484,22 +525,85 @@ cv.addEventListener('pointerup', (ev) => {
   alles();
 });
 
+cv.addEventListener('wheel', (ev) => {
+  if (!orig) return;
+  ev.preventDefault();
+  const w = cv.clientWidth, d = sicht().dauer;
+  const [za, zb] = fenster(), sp = zb - za;
+  // Umschalt + Rad oder seitlich wischen: verschieben; sonst zoomen um die Mausposition
+  if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
+    const v = ((ev.shiftKey ? ev.deltaY : ev.deltaX) / w) * sp * 1.5;
+    if (sp < d) zoomSetzen(za + v, zb + v);
+    return;
+  }
+  const t = tVon(ev.offsetX, w);
+  const neu = Math.max(2, Math.min(d, sp * (ev.deltaY < 0 ? 0.8 : 1.25)));
+  const na = t - (t - za) * (neu / sp);
+  zoomSetzen(na, na + neu);
+}, { passive: false });
+{
+  // Leiste unten: zeigt den Ausschnitt; ziehen verschiebt ihn
+  let zug = null;
+  const leiste = $('zoomBahn');
+  const setze = (ev) => {
+    const z = sicht().zoom; if (!z) return;
+    const b = leiste.getBoundingClientRect(), d = sicht().dauer, sp = z[1] - z[0];
+    const t = ((ev.clientX - b.left) / b.width) * d - zug;
+    zoomSetzen(t, t + sp);
+  };
+  leiste.addEventListener('pointerdown', (ev) => {
+    const z = sicht().zoom; if (!z) return;
+    const b = leiste.getBoundingClientRect(), d = sicht().dauer;
+    const t = ((ev.clientX - b.left) / b.width) * d;
+    zug = t >= z[0] && t <= z[1] ? t - z[0] : (z[1] - z[0]) / 2;
+    leiste.setPointerCapture(ev.pointerId);
+    setze(ev);
+  });
+  leiste.addEventListener('pointermove', (ev) => { if (zug != null) setze(ev); });
+  leiste.addEventListener('pointerup', () => { zug = null; });
+  $('zoomGanz').addEventListener('click', () => { sicht().zoom = null; welle = null; zoomLeiste(); zeitachse(); zeichnen(); });
+}
+
+// Gelber Tipp beim ersten Mal (je Thema nur einmal, nie im Testmodus) – Wunsch 20.12.2026
+function tipp(id, text, el, wo = 'unten', erzwingen = false) {
+  if (!erzwingen && (ks.testModus || localStorage.getItem('tipp-' + id))) return;
+  if (document.querySelector('.tipp')) return;
+  localStorage.setItem('tipp-' + id, '1');
+  const t = document.createElement('div');
+  t.className = 'tipp';
+  const p = document.createElement('span'); p.textContent = text;
+  const ok = document.createElement('button'); ok.textContent = 'Verstanden';
+  t.append(p, ok);
+  document.body.append(t);
+  const b = el.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const L = Math.max(8, Math.min(window.innerWidth / z - 340, b.left + 24));
+  t.style.left = L + 'px';
+  t.style.top = (wo === 'unten' ? b.top + 30 : b.top) + 'px';
+  const weg = () => { t.remove(); document.removeEventListener('keydown', weg); };
+  ok.addEventListener('click', weg);
+  document.addEventListener('keydown', weg);
+}
+
 function zeitachse() {
   const box = $('zeitachse');
   box.innerHTML = '';
   if (!orig) return;
-  const d = sicht().dauer;
-  const schritte = [5, 10, 15, 30, 60, 120, 300, 600];
+  const [fa, fb] = fenster(), d = fb - fa;
+  const schritte = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
   const s = schritte.find((x) => x >= d / 8) || 600;
-  for (let t = 0; t < d - s * 0.4; t += s) {
+  const anf = document.createElement('span');
+  anf.style.left = '0%';
+  anf.textContent = zeit(fa, false);
+  box.append(anf);
+  for (let t = Math.ceil((fa + s * 0.4) / s) * s; t < fb - s * 0.4; t += s) {
     const sp = document.createElement('span');
-    sp.style.left = `${(t / d) * 100}%`;
+    sp.style.left = `${((t - fa) / d) * 100}%`;
     sp.textContent = zeit(t, false);
     box.append(sp);
   }
   const ende = document.createElement('span');
   ende.style.left = '100%';
-  ende.textContent = zeit(d, false);
+  ende.textContent = zeit(fb, false);
   box.append(ende);
 }
 
@@ -543,6 +647,7 @@ function streifenZeichnen() {
     const y = LINEAL + 2 + k * spurH;
     sg.fillStyle = k % 2 ? '#1b1d21' : '#191b1f'; sg.fillRect(SPURKOPF, y, w - SPURKOPF, spurH);
     sg.fillStyle = '#2a2d33'; sg.fillRect(0, y, SPURKOPF, spurH - 1);
+    if (quellen.length > 1) { sg.fillStyle = liedFarbe(k); sg.fillRect(0, y, 4, spurH - 1); }
     sg.fillStyle = '#111'; sg.fillRect(0, y + spurH - 1, w, 1);
     sg.fillStyle = '#e4e6ea'; sg.font = 'bold 12px Segoe UI';
     sg.fillText(`Spur ${k + 1}`, 10, y + 18);
@@ -568,13 +673,22 @@ function streifenZeichnen() {
     sg.font = '10px Segoe UI';
     if (ra) {
       const takt = 4 * ra.P;
-      const jede = Math.max(1, Math.ceil(28 / (takt * pps)));
+      // Taktzahlen gut lesbar wie oben in der Welle: weiss auf dunklem Schild, jeder 1./2./4./… Takt (20.12.2026)
+      let jede = 1;
+      while (jede * takt * pps < 40 && jede < 512) jede *= 2;
+      sg.font = 'bold 11px Segoe UI'; sg.textBaseline = 'middle';
       for (let n = 0, t = 0; t <= L.gesamt + 0.001; n++, t += takt) {
         const x = xT(t);
-        sg.fillStyle = n % jede ? '#2c3036' : '#3a3f47'; sg.fillRect(x, n % jede ? 14 : 6, 1, LINEAL - (n % jede ? 14 : 6));
-        sg.fillStyle = 'rgba(255,255,255,0.05)'; sg.fillRect(x, LINEAL, 1, h - LINEAL);
-        if (n % jede === 0) { sg.fillStyle = '#aab0ba'; sg.fillText(String(n + 1), x + 3, 13); }
+        const mit = n % jede === 0;
+        sg.fillStyle = mit ? '#5a606b' : '#2c3036'; sg.fillRect(x, mit ? 3 : 14, 1, LINEAL - (mit ? 3 : 14));
+        sg.fillStyle = mit ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.04)'; sg.fillRect(x, LINEAL, 1, h - LINEAL);
+        if (mit) {
+          const txt = String(n + 1), tb = sg.measureText(txt).width + 8;
+          sg.fillStyle = 'rgba(14,16,20,0.9)'; sg.beginPath(); sg.roundRect(x + 2, 3, tb, 16, 4); sg.fill();
+          sg.fillStyle = '#ffffff'; sg.fillText(txt, x + 6, 11.5);
+        }
       }
+      sg.textBaseline = 'alphabetic'; sg.font = '10px Segoe UI';
     } else {
       const schritte = [1, 2, 5, 10, 15, 30, 60, 120];
       const st = schritte.find((v) => v * pps > 60) || 120;
@@ -1121,6 +1235,7 @@ $('alsTeil').addEventListener('click', () => {
   if (autoPassend() && E.teile.length > 1) meldung(`${text} · ${passendText(passendMachen(dazu))}`, 4500);
   else meldung(neu.length === 1 ? 'Teil angefügt – ziehe ihn in der Leiste an die richtige Stelle' : text);
   teileGeaendert();
+  if (E.teile.length > 1) setTimeout(() => tipp('montage', 'Ein Stück in der Mitte packen und ziehen verschiebt es. Am Rand ziehen ändert die Länge. Rechtsklick: Übergang anhören. Pfeil zurück oder Strg+Z macht alles rückgängig.', sv), 900);
 });
 $('behalten').addEventListener('click', () => {
   if (!E.marken.length) return;
@@ -1731,4 +1846,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, streifenLayout, streifenTreffer, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, streifenLayout, streifenTreffer, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten, tipp, zoomSetzen };

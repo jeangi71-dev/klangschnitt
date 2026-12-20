@@ -165,3 +165,19 @@ select option{background:#202327}
 .top>#anleitung,.top>#speichernOben{flex-shrink:0}
 @media (max-width:1560px){.logo .t{display:none}.top{gap:7px}}
 @media (max-width:1360px){.top .wz .t{display:none}.top .schalter{font-size:0}.top .schalter b{font-size:13px}}.top>.wz.hilfe{flex-shrink:0;background:#e5383b;border-color:#e5383b;color:#fff;font-weight:700}
+
+/* Liedfarben an den Reitern (20.12.2026) */
+.reiter:not(.plus){border-left:4px solid var(--lf,#454a53)}
+.reiter:not(.plus) i{background:var(--lf,#454a53);color:#111}
+.reiter.on:not(.plus){border-color:var(--lf);background:color-mix(in srgb,var(--lf) 16%,#202327)}
+.reiter.on:not(.plus) i{background:var(--lf)}
+/* Zoomleiste unter der Welle */
+.zoomleiste{position:absolute;left:0;right:0;bottom:0;height:22px;display:flex;align-items:center;gap:8px;padding:0 6px;background:rgba(14,16,20,0.82);font-size:11px;color:#cfd3da;z-index:2}
+.zoomleiste[hidden]{display:none}
+.zbahn{position:relative;flex:1;height:8px;background:#2a2e36;border-radius:4px;cursor:pointer}
+.zgriff{position:absolute;top:0;height:8px;background:#8a93a3;border-radius:4px}
+.zoomleiste button{background:none;border:1px solid #4a5060;color:#e4e6ea;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer}
+/* Tipp beim ersten Mal */
+.tipp{position:fixed;z-index:50;max-width:320px;background:#f4d35e;color:#3a2e00;border-radius:8px;padding:9px 11px;font-size:13px;line-height:1.4;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.tipp span::before{content:'Tipp: ';font-weight:700}
+.tipp button{display:block;margin-top:6px;background:#3a2e00;color:#f4d35e;border:0;border-radius:5px;padding:3px 10px;font-size:12px;font-weight:700;cursor:pointer}

@@ -44,14 +44,17 @@ function bloecke(buf, blockSek) {
   return { spitze, energie, blockSek: b / SR };
 }
 
-function wellenform(buf, breite) {
+function wellenform(buf, breite, von = 0, bis = null) {
   const l = buf.getChannelData(0);
   const r = buf.getChannelData(1);
   const out = new Float32Array(breite);
-  const proPunkt = l.length / breite;
+  // Ausschnitt in Sekunden (für das Zoomen); ohne Angabe das ganze Lied
+  const s0 = Math.max(0, Math.floor(von * buf.sampleRate));
+  const s1 = bis == null ? l.length : Math.min(l.length, Math.ceil(bis * buf.sampleRate));
+  const proPunkt = (s1 - s0) / breite;
   for (let x = 0; x < breite; x++) {
-    const a = Math.floor(x * proPunkt);
-    const b = Math.min(l.length, Math.floor((x + 1) * proPunkt));
+    const a = s0 + Math.floor(x * proPunkt);
+    const b = Math.min(s1, s0 + Math.floor((x + 1) * proPunkt));
     const schritt = Math.max(1, Math.floor((b - a) / 400));
     let m = 0;
     for (let i = a; i < b; i += schritt) {
