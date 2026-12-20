@@ -251,7 +251,7 @@
   await sag('w2', async () => {
     await warte(1800);
     // von rechts nach links ziehen (links liegt der Anfangsgriff)
-    await ziehe(welleX(170, dauerB), welleY(), welleX(137, dauerB), welleY(), 2400);
+    await ziehe(welleX(180, dauerB), welleY(), welleX(150, dauerB), welleY(), 2400);
     await warte(1200);
     await klick('alsTeil');
     await warte(1500);
@@ -267,12 +267,16 @@
     await ziehe(c.x + c.b / 2, c.y + c.hh * 0.4, z.x + 20, c.y + c.hh * 0.4, 2200);
     await warte(3000);
     await klick('rueck');
+    await warte(2500);
+    // wieder in die Mitte legen – dort bleibt es (Wunsch 20.12.2026)
+    const c2 = clipLage(k.E.teile.length - 1), z2 = clipLage(1);
+    await ziehe(c2.x + c2.b / 2, c2.y + c2.hh * 0.4, z2.x + 20, c2.y + c2.hh * 0.4, 2000);
   });
 
   // ---------- W4 Übergang ins zweite Lied anhören ----------
   zeigeSchritt('Übergang ins zweite Lied anhören');
   await sag('w4', async () => {
-    const c = clipLage(k.E.teile.length - 1);
+    const c = clipLage(1);
     await rechtsklick(c.x + Math.min(120, c.b / 3), c.y + c.hh * 0.62);
     await warte(900);
     await menue('Übergang zum vorherigen Clip anhören');
