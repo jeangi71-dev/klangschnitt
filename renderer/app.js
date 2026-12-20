@@ -50,7 +50,7 @@ const VORLAGEN = [
   { id: 'party', name: 'Party-Übergang', e: { einblenden: 0.5, ausblenden: 6, effektAnfang: 'kein', effektEnde: 'echo' }, schnitt: 'stille' },
   { id: 'klingelton', name: 'Klingelton 30 s', e: { einblenden: 1, ausblenden: 3, effektAnfang: 'kein', effektEnde: 'kein', normalisieren: '-14' }, schnitt: 'refrain' },
   { id: 'radio', name: 'Radio-Intro', e: { einblenden: 3, ausblenden: 3, effektAnfang: 'radio', effektEnde: 'kein' } },
-  { id: 'bremse', name: 'Schluss mit Bremse', e: { einblenden: 0, ausblenden: 0, effektAnfang: 'kein', effektEnde: 'bremse' } },
+  { id: 'bremse', name: 'Schluss mit Bremse', e: { einblenden: 0, ausblenden: 1.5, effektAnfang: 'kein', effektEnde: 'bremse' } },
   { id: 'hall', name: 'Ausklang mit Hall', e: { einblenden: 0, ausblenden: 5, effektAnfang: 'kein', effektEnde: 'hall' } },
 ];
 
@@ -1188,11 +1188,15 @@ function rasterZeit(t, ev) {
 // Ohne erkennbaren Takt: nächster Anschlag.
 function einrasten(s, t, art = 'takt') {
   const buf = quellen[s].buf;
-  const r = liedRaster(s);
+  const rg = liedRaster(s);
+  // Raster aus der Umgebung des Schnitts (Tempo kann sich im Lied ändern); sonst das ganze Lied
+  const ro = rg ? Ton.rasterOrt(buf, t, rg.P) : null;
+  const r = ro || rg;
   let g0 = r ? Ton.aufRaster(r, t, art) : t;
   // Rasterlinie hinter dem Liedende: die vorherige nehmen
   if (r && g0 > buf.duration - 0.05) g0 -= (art === 'takt' ? 4 : 1) * r.P;
-  const x = r ? Ton.einsatz(buf, g0, 0.06) : Ton.einsatz(buf, t);
+  // Örtliches Raster liegt genau auf dem Schlag: nicht nachkorrigieren (verschob richtige Schnitte um 20–45 ms)
+  const x = ro ? g0 : r ? Ton.einsatz(buf, g0, 0.06) : Ton.einsatz(buf, t);
   return Ton.nullstelle(buf, Math.min(buf.duration, x));
 }
 const autoPassend = () => $('autoPassend').checked;
@@ -1235,7 +1239,8 @@ function passendMachen(neu) {
   if (teile.length > 1) {
     const laut = (t) => Ton.angleichDb(quellen[t.s || 0].buf, t.q, t.z, '-14');
     const z0 = laut(teile[0]);
-    for (const t of teile) { t.g = Math.round(Math.max(-12, Math.min(12, laut(t) - z0)) * 10) / 10; r.laut = Math.max(r.laut, Math.abs(t.g)); }
+    // Teile aus demselben Lied behalten ihre Dynamik (Refrain darf lauter sein als die Einleitung)
+    for (const t of teile) if ((t.s || 0) === (teile[0].s || 0)) t.g = 0; else { t.g = Math.round(Math.max(-12, Math.min(12, laut(t) - z0)) * 10) / 10; r.laut = Math.max(r.laut, Math.abs(t.g)); }
   }
   return r;
 }

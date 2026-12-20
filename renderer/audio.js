@@ -122,7 +122,8 @@ const KURVEN = {
   sinus: qsin,
   wurzel: (x) => Math.sqrt(x),
   sinusoid: (x) => (1 - Math.cos(Math.PI * x)) / 2,
-  log: (x) => (x <= 0 ? 0 : Math.max(0, Math.min(1, 1 + 0.2 * Math.log10(x)))),
+  // wie ffmpeg «ipar» (die ffmpeg-Kurve «log» blendete kaum und endete hart, Prüfung 20.12.2026)
+  log: (x) => { const v = Math.max(0, Math.min(1, x)); return 1 - (1 - v) * (1 - v); },
   exp: (x) => x * x,
   expplus: (x) => Math.exp(-11.512925464970227 * (1 - x)),
 };
@@ -281,6 +282,47 @@ function raster(buf) {
     if (s > bestT) { bestT = s; eins = j; }
   }
   return { bpm: b, P, schlag0: phase, takt0: phase + eins * P };
+}
+// Örtliches Raster um die Stelle t (±w s): Tempo ±5 % um P0 und Lage der Schläge nur aus der Umgebung.
+// Nötig bei Liedern, deren Tempo sich ändert (Prüfung 20.12.2026: Showman 154 → 158 BPM, globales Raster
+// lag am Anfang bis 190 ms neben dem Schlag). null = in der Umgebung kein deutlicher Takt.
+function rasterOrt(buf, t, P0, w = 6) {
+  const dt = 0.01, B = Math.round(SR * dt);
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const t0 = Math.max(0, t - w), t1 = Math.min(buf.duration, t + w);
+  const i0 = Math.floor(t0 / dt), n = Math.floor(t1 / dt) - i0;
+  if (n < 200) return null;
+  const a = 1 - Math.exp(-2 * Math.PI * 150 / SR);
+  const su = new Float32Array(n), suT = new Float32Array(n);
+  let y = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0, sT = 0;
+    for (let k = (i0 + i) * B; k < (i0 + i + 1) * B && k < l.length; k++) { const x = (l[k] + r[k]) / 2; y += a * (x - y); s += x * x; sT += y * y; }
+    su[i] = s; suT[i] = sT;
+  }
+  const e = glatt(su, 1, B), eT = glatt(suT, 1, B);
+  const o = new Float32Array(n), oT = new Float32Array(n);
+  for (let i = 2; i < n; i++) { o[i] = Math.max(0, e[i] - e[i - 1]); oT[i] = Math.max(0, eT[i] - eT[i - 1]); }
+  const wert = (arr, x) => { const i = Math.round((x - i0 * dt) / dt); return Math.max(arr[i - 1] || 0, arr[i] || 0, arr[i + 1] || 0); };
+  let best = -1, bP = P0, bph = t0, summe = 0, anzahl = 0;
+  for (let f = 0.95; f <= 1.0501; f += 0.0025) {
+    const P = P0 * f;
+    for (let p = 0; p < P; p += 0.002) {
+      let s = 0, k = 0;
+      for (let x = t0 + 0.05 + p; x < t1 - 0.05; x += P) { s += wert(o, x); k++; }
+      if (!k) continue;
+      s /= k; summe += s; anzahl++;
+      if (s > best) { best = s; bP = P; bph = t0 + 0.05 + p; }
+    }
+  }
+  if (best <= 0 || best < 1.4 * (summe / anzahl)) return null;
+  let eins = 0, bestT = -1;
+  for (let j = 0; j < 4; j++) {
+    let s = 0;
+    for (let x = bph + j * bP; x < t1 - 0.05; x += 4 * bP) s += wert(oT, x) + 0.5 * wert(o, x);
+    if (s > bestT) { bestT = s; eins = j; }
+  }
+  return { bpm: 60 / bP, P: bP, schlag0: bph, takt0: bph + eins * bP, ort: true };
 }
 // Nächste Rasterlinie: art 'takt' (Eins) oder 'schlag'
 function aufRaster(r, t, art = 'takt') {
@@ -520,4 +562,4 @@ class Spieler {
   }
 }
 
-window.Ton = { KURVEN, kurve, zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, aufRaster, nullstelle, spitzen };
+window.Ton = { KURVEN, kurve, zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, rasterOrt, aufRaster, nullstelle, spitzen };
