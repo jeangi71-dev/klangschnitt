@@ -9,17 +9,17 @@
 <body>
 <!-- Werkzeugleiste: Datei, Werkzeuge, Raster, Transport -->
 <div class="top">
-  <div class="logo"><img src="logo.svg" alt="">Nicole schneidet den Song</div>
+  <div class="logo"><img src="logo.svg" alt=""><span class="t">Nicole schneidet den Song</span></div>
   <div class="gruppe">
     <button class="wz" id="oeffnen" title="Datei öffnen (Strg+O)">📂 Öffnen</button>
-    <button class="wz" id="mehrere" title="Mehrere Dateien auf einmal bearbeiten">🗂 Stapel</button>
+    <button class="wz" id="mehrere" title="Mehrere Dateien auf einmal bearbeiten (Stapel)">🗂<span class="t"> Stapel</span></button>
     <button class="wz" id="rueck" title="Rückgängig (Strg+Z)">↶</button>
   </div>
   <div class="gruppe" title="Werkzeuge für die markierten Bereiche">
     <button class="wz blau gross" id="alsTeil" title="Markierung als Clip in die Montage übernehmen (Einfg)">＋ In Montage</button>
     <button class="wz gross" id="teilen" title="Schere: an der Abspielstelle schneiden (S)">✂ Schneiden</button>
-    <button class="wz" id="ausschneiden" title="Markierung löschen, Lücke schliesst sich">⌫ Löschen</button>
-    <button class="wz" id="behalten" title="Nur die Markierung behalten (Zuschneiden)">⧉ Zuschneiden</button>
+    <button class="wz" id="ausschneiden" title="Markierung löschen, Lücke schliesst sich">⌫<span class="t"> Löschen</span></button>
+    <button class="wz" id="behalten" title="Nur die Markierung behalten (Zuschneiden)">⧉<span class="t"> Zuschneiden</span></button>
     <button class="wz" id="markWeg" title="Markierungen aufheben (Esc)">✕</button>
   </div>
   <label class="schalter" title="Takte anzeigen; Markierungen und Ränder rasten auf den Schlägen ein (Alt = frei)"><input type="checkbox" id="rasterAn" checked><i></i>Raster: Takt <b id="rasterInfo"></b></label>
@@ -32,7 +32,7 @@
   </div>
   <div class="update" id="update" hidden>Update <b id="updateVersion"></b> bereit <button class="wz" id="updateJetzt">Neu starten</button></div>
   <button class="wz gross p" id="speichernOben" title="Fertiges Lied speichern (Strg+S)">💾 Speichern</button>
-  <button class="wz" id="anleitung" title="Erklärvideo">❓</button>
+  <button class="wz hilfe" id="anleitung" title="Erklärvideo ansehen">❓ Hilfe</button>
 </div>
 
 <!-- Reiter wie in der Audio-Montage -->

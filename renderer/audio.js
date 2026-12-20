@@ -262,26 +262,70 @@ function raster(buf) {
   const wert = (arr, t) => { const i = Math.round(t / dt); return Math.max(arr[i - 1] || 0, arr[i] || 0, arr[i + 1] || 0); };
   // Tempo (±3 % um die Schätzung) und Lage der Schläge gemeinsam über das ganze Lied verfeinern:
   // das Raster, auf dem im Mittel die stärksten Anschläge liegen. Sonst driftet es bei langen Liedern weg.
-  let phase = 0, best = -1, P = 60 / b0;
-  const P0 = 60 / b0;
-  for (let f = 0.97; f <= 1.0301; f += 0.0005) {
-    const Pc = P0 * f;
-    for (let p = 0; p < Pc; p += 0.005) {
-      let s = 0, n = 0;
-      for (let t = p; t < buf.duration; t += Pc) { s += wert(o, t); n++; }
-      s /= n;
-      if (s > best) { best = s; phase = p; P = Pc; }
+  const verfeinern = (P0, spanne) => {
+    let phase = 0, best = -1, P = P0;
+    for (let f = 1 - spanne; f <= 1 + spanne + 1e-4; f += 0.0005) {
+      const Pc = P0 * f;
+      for (let p = 0; p < Pc; p += 0.005) {
+        let s = 0, n = 0;
+        for (let t = p; t < buf.duration; t += Pc) { s += wert(o, t); n++; }
+        s /= n;
+        if (s > best) { best = s; phase = p; P = Pc; }
+      }
     }
-  }
+    return { P, phase };
+  };
+  let { P, phase } = verfeinern(60 / b0, 0.03);
+  // Halbes Tempo erkannt? Liegen mitten zwischen den Schlägen fast so starke tiefe Anschläge (Bassdrum)
+  // wie auf den Schlägen, ist das echte Tempo doppelt so schnell (Prüfung 20.12.2026: 135 BPM als 67,6 erkannt).
+  const mittel = (arr, ab) => { let s = 0, n = 0; for (let t = ab; t < buf.duration; t += P) { s += wert(arr, t); n++; } return n ? s / n : 0; };
+  const mitte = mittel(oT, phase + P / 2) / Math.max(1e-12, mittel(oT, phase));
+  if (120 / P <= 185 && mitte > 0.6) ({ P, phase } = verfeinern(P / 2, 0.01));
   const b = 60 / P;
-  // Welcher der 4 Schläge ist die Eins?
-  let eins = 0, bestT = -1;
-  for (let j = 0; j < 4; j++) {
-    let s = 0;
-    for (let t = phase + j * P; t < buf.duration; t += 4 * P) s += wert(oT, t) + 0.5 * wert(o, t);
-    if (s > bestT) { bestT = s; eins = j; }
+  // Welcher der 4 Schläge ist die Eins? Zwei Hinweise: tiefe Anschläge (Bassdrum) und Akkordwechsel
+  // (Harmonien wechseln fast immer auf der Eins; Prüfung 20.12.2026: Showman lag nur nach Bassdrum einen Schlag daneben).
+  const anschlag = [0, 0, 0, 0];
+  for (let j = 0; j < 4; j++) for (let t = phase + j * P; t < buf.duration; t += 4 * P) anschlag[j] += wert(oT, t) + 0.5 * wert(o, t);
+  const akkord = akkordwechsel(buf, phase, P);
+  const norm = (a) => { const m = a.reduce((x, y) => x + y, 0) / 4; return a.map((v) => (m > 0 ? v / m : 1)); };
+  const nA = norm(anschlag), nK = norm(akkord);
+  let eins = 0, bestT = -Infinity;
+  for (let j = 0; j < 4; j++) { const s = nA[j] + nK[j]; if (s > bestT) { bestT = s; eins = j; } }
+  return { bpm: b, P, schlag0: phase, takt0: phase + eins * P, mitte, anschlag: nA, akkord: nK };
+}
+
+// Harmoniewechsel je Schlagposition im Takt (0–3 ab phase): Tonklassen (12 Halbtöne) je Schlag mit Goertzel
+// auf viertel Abtastrate, dann Unterschied der 2 Schläge davor zu den 2 Schlägen danach.
+function akkordwechsel(buf, phase, P) {
+  const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+  const D = 4, sr = SR / D;
+  const freqs = [];
+  for (let m = 33; m <= 93; m++) freqs.push(440 * Math.pow(2, (m - 69) / 12));
+  const ko = freqs.map((f) => 2 * Math.cos(2 * Math.PI * f / sr));
+  const n = Math.min(2048, Math.floor(P * sr * 0.9));
+  const fenster = Float32Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
+  const x = new Float32Array(n);
+  const chroma = [];
+  for (let t = phase; t + P < buf.duration; t += P) {
+    const a = Math.round(t * SR);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < D; k++) { const j = a + i * D + k; s += (l[j] || 0) + (r[j] || 0); } x[i] = s * fenster[i]; }
+    const c = new Float64Array(12);
+    for (let f = 0; f < freqs.length; f++) {
+      let s1 = 0, s2 = 0; const co = ko[f];
+      for (let i = 0; i < n; i++) { const s = x[i] + co * s1 - s2; s2 = s1; s1 = s; }
+      c[(f + 33) % 12] += Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - co * s1 * s2));
+    }
+    const nn = Math.hypot(...c) || 1;
+    chroma.push(Array.from(c, (v) => v / nn));
   }
-  return { bpm: b, P, schlag0: phase, takt0: phase + eins * P };
+  const summe = [0, 0, 0, 0], zahl = [0, 0, 0, 0];
+  const mittel = (i0, i1) => { const s = new Array(12).fill(0); for (let i = i0; i < i1; i++) for (let j = 0; j < 12; j++) s[j] += chroma[i][j]; const nn = Math.hypot(...s) || 1; return s.map((v) => v / nn); };
+  for (let k = 2; k < chroma.length - 2; k++) {
+    const v = mittel(k - 2, k), h = mittel(k, k + 2);
+    summe[k % 4] += 1 - v.reduce((s, q, j) => s + q * h[j], 0);
+    zahl[k % 4]++;
+  }
+  return summe.map((s, j) => (zahl[j] ? s / zahl[j] : 0));
 }
 // Örtliches Raster um die Stelle t (±w s): Tempo ±5 % um P0 und Lage der Schläge nur aus der Umgebung.
 // Nötig bei Liedern, deren Tempo sich ändert (Prüfung 20.12.2026: Showman 154 → 158 BPM, globales Raster
@@ -436,6 +480,7 @@ class Spieler {
     const rg = c.createGain(); rg.gain.value = 1.26;
     weg('radio', [hp, lp, rg]);
     const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 450;
+    this.dumpf = lp2; // gleitet beim Abspielen (wie filter.js)
     const dg = c.createGain(); dg.gain.value = 1.26;
     weg('dumpf', [lp2, dg]);
     // Filter-Fahrt: Tiefpass, dessen Frequenz beim Abspielen gleitet (wie filter.js)
@@ -523,6 +568,15 @@ class Spieler {
         return a * Math.pow(b / a, Math.min(1, Math.max(0, u)));
       });
       kurve(this.fahrt.frequency, fq);
+    }
+    // Dumpf: über 60 % des Bereichs gleichmässig dumpfer (am Anfang: die letzten 60 % öffnen sich wieder)
+    if (p.fx.includes('dumpf')) {
+      const fq = p.xs.map((x, i) => {
+        if (p.fx[i] !== 'dumpf') return 18000;
+        if (x < p.lA) return 450 * Math.pow(18000 / 450, Math.min(1, Math.max(0, (x / p.lA - 0.4) / 0.6)));
+        return 18000 * Math.pow(450 / 18000, Math.min(1, Math.max(0, (x - (p.D - p.lE)) / p.lE / 0.6)));
+      });
+      kurve(this.dumpf.frequency, fq);
     }
     kurve(this.trocken.gain, trocken);
     for (const name of Object.keys(this.wege)) kurve(this.wege[name].gain, p.fx.map((f) => (f === name ? 1 : 0)));

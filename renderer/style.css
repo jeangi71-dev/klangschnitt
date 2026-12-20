@@ -160,3 +160,8 @@ select option{background:#202327}
 .updatebox p{margin:0;color:var(--mut,#aab);font-size:15px;line-height:1.5}
 .updatesymbol{width:76px;height:76px;border-radius:50%;background:#1f8f5f;color:#fff;font-size:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 10px #1f8f5f33}
 .updategross{font-size:20px;padding:14px 34px;font-weight:700}
+
+/* Schmale Fenster: Leiste rückt zusammen, damit «Speichern» und ❓ immer sichtbar bleiben */
+.top>#anleitung,.top>#speichernOben{flex-shrink:0}
+@media (max-width:1560px){.logo .t{display:none}.top{gap:7px}}
+@media (max-width:1360px){.top .wz .t{display:none}.top .schalter{font-size:0}.top .schalter b{font-size:13px}}.top>.wz.hilfe{flex-shrink:0;background:#e5383b;border-color:#e5383b;color:#fff;font-weight:700}

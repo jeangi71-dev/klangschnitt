@@ -78,7 +78,15 @@ function effekt(name, label, aus, laenge, seite, tag) {
     case 'radio':
       return [`[${label}]highpass=f=350,lowpass=f=3200,volume=2dB[${aus}]`];
     case 'dumpf':
-      return [`[${label}]lowpass=f=450,volume=2dB[${aus}]`];
+      {
+        // Dumpf gleitend: über 60 % des Bereichs von 18 kHz auf 450 Hz (am Anfang umgekehrt), dann bleibt es dumpf.
+        // Sofortiges Umschalten klang «eingeknallt» (Rückmeldung 20.12.2026).
+        const L = Math.max(0.1, laenge);
+        const cmd = seite === 'ende'
+          ? `0-${zahl(0.6 * L)} [expr] lowpass@${tag}dl f 18000*exp(log(450/18000)*TI)`
+          : `${zahl(0.4 * L)}-${zahl(L)} [expr] lowpass@${tag}dl f 450*exp(log(18000/450)*TI)`;
+        return [`[${label}]asetnsamples=n=128:p=0,asendcmd=c='${cmd}',lowpass@${tag}dl=f=${seite === 'ende' ? 18000 : 450},volume=2dB[${aus}]`];
+      }
     case 'bremse':
       return band(label, aus, laenge, false, tag);
     case 'anlaufen':

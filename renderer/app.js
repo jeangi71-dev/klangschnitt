@@ -1285,7 +1285,7 @@ document.addEventListener('keydown', (ev) => {
 // Einmal nach dem Update auf das Video hinweisen (nicht im Prüfmodus)
 if (localStorage.getItem('anleitungGesehen') !== '2' && !ks.testModus) {
   localStorage.setItem('anleitungGesehen', '2');
-  setTimeout(() => meldung('Neues Erklärvideo – oben auf «❓» klicken', 7000), 1200);
+  setTimeout(() => meldung('Neues Erklärvideo – oben rechts auf «❓ Hilfe» klicken', 9000), 1200);
 }
 
 $('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';

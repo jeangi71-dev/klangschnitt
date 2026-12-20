@@ -42,6 +42,8 @@ function fenster() {
   win.removeMenu();
   // Auf kleineren Bildschirmen das ganze Fenster nutzen, damit die Teile-Leiste Platz hat
   if (!flag('test-shot') && !flag('test-video') && screen.getPrimaryDisplay().workAreaSize.height < 1000) win.maximize();
+  // Prüfmodus: kleinstes Fenster nachstellen (--test-breite=1000)
+  if (flag('test-breite')) win.setSize(Number(flag('test-breite')), 760);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Erklärvideo: Bilder aus dem Programm aufnehmen (nur im Prüfmodus)
   if (flag('test-video')) {
