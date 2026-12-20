@@ -77,3 +77,4 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Versucht und verworfen: Eins des ganzen Lieds auf das örtliche Raster am Schnitt übertragen – Schnitte lagen danach einen halben Schlag daneben.
 - Rückmeldung (1.4.6): Beim Ziehen am rechten Clip veränderte sich oft der linke (überlappende Clips bei Überblendung, der linke gewann). Jetzt: markierter Clip hat an seinen Rändern (±9 px, auch knapp daneben) Vorrang – erst anklicken, dann Länge ziehen; sonst gewinnt der obenauf gezeichnete (rechte) Clip. Tempo/Lautstärke im Reiter gelten fürs ganze Lied; je Teil nur über «Passend machen».
 - Wunsch (1.4.7): «Öffnen» startet im Ordner des zuletzt geöffneten Lieds (auch nach Neustart, auch nach Hineinziehen). Gespeichert in userData/letzter-ordner.json.
+- Wunsch (1.4.8): Jedes Stück in der Montage in seiner eigenen Farbe (Welle, leichte Tönung, Streifen oben), gleiche Farbe wie die Markierung in der Wellenform. Hilfe-Knopf mit weissem ❔.

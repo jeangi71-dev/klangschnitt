@@ -641,13 +641,16 @@ function streifenZeichnen() {
 }
 
 function clipZeichnen(o, x, gewaehlt, mehrere) {
-  // Aussehen wie ein Clip in WaveLab: dunkelgrau, türkise Welle je Kanal (oben links, unten rechts),
+  // Aussehen wie ein Clip in WaveLab: dunkelgrau, Welle je Kanal in der Farbe des Stücks (oben links, unten rechts),
   // Name unten in der Mitte (gewählt: blau hinterlegt). Das kleine Farbfeld verbindet mit der Markierung oben.
   const { t, b, y, hh } = o;
   const marke = t.ganz ? '#3d8bff' : farbe(t.nr);
   const alpha0 = sg.globalAlpha;
   if (spurStumm(t.s || 0)) sg.globalAlpha = alpha0 * 0.4;
   sg.fillStyle = gewaehlt ? '#34373d' : '#2a2c30'; sg.fillRect(x, y, b, hh);
+  // Jedes Stück in seiner eigenen Farbe (Wunsch 20.12.2026: Stücke beim Ausschneiden/Einfügen sofort erkennen)
+  sg.fillStyle = marke; sg.globalAlpha = alpha0 * (gewaehlt ? 0.2 : 0.13); sg.fillRect(x, y, b, hh); sg.globalAlpha = alpha0 * (spurStumm(t.s || 0) ? 0.4 : 1);
+  sg.fillRect(x, y, b, 3);
   sg.strokeStyle = gewaehlt ? '#ffffff' : '#4a4e56'; sg.lineWidth = gewaehlt ? 2 : 1;
   sg.strokeRect(x + 0.5, y + 0.5, b - 1, hh - 1);
   const unten = 16; // Platz für den Namen
@@ -661,7 +664,7 @@ function clipZeichnen(o, x, gewaehlt, mehrere) {
       if (!sp) { sp = Ton.spitzen(q.buf, t.q, t.z, n, kanal); miniCache.set(key, sp); if (miniCache.size > 400) miniCache.delete(miniCache.keys().next().value); }
       const mitte = y + 2 + hw * kanal + hw / 2, hoch = hw / 2 - 1;
       sg.fillStyle = '#3a3d43'; sg.fillRect(x + 1, mitte, b - 2, 1);
-      sg.fillStyle = '#20b4b9';
+      sg.fillStyle = marke;
       sg.beginPath();
       sg.moveTo(x + 1, mitte);
       for (let k = 0; k < n; k++) sg.lineTo(x + 1 + k, mitte - Math.max(0.5, sp[k] * hoch));
@@ -1292,7 +1295,7 @@ document.addEventListener('keydown', (ev) => {
 // Einmal nach dem Update auf das Video hinweisen (nicht im Prüfmodus)
 if (localStorage.getItem('anleitungGesehen') !== '2' && !ks.testModus) {
   localStorage.setItem('anleitungGesehen', '2');
-  setTimeout(() => meldung('Neues Erklärvideo – oben rechts auf «❓ Hilfe» klicken', 9000), 1200);
+  setTimeout(() => meldung('Neues Erklärvideo – oben rechts auf «Hilfe» klicken', 9000), 1200);
 }
 
 $('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';
