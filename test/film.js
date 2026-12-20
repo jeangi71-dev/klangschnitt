@@ -124,8 +124,21 @@
     el.style.outline = '';
   }
   // Sprechtext: Zeit merken, Länge abwarten (parallel dazu laufen die Handlungen)
+  // Handlungen genau beim gesprochenen Wort (Wortzeiten aus sprechen.mjs → woerter.json).
+  // Rückmeldung 20.12.2026: «Erklärung nicht synchron mit dem, was gezeigt wird».
+  let aktuell = null;
+  const normW = (s) => String(s).replace(/[«»„“".,!?:;]/g, '').toLowerCase();
+  async function bis(wort, vorher = 0.15) {
+    const liste = (F.woerter || {})[aktuell.id] || [];
+    const i = liste.findIndex((w, j) => j >= aktuell.pos && normW(w[0]) === normW(wort));
+    if (i < 0) { console.warn('Wort fehlt: ' + wort + ' in ' + aktuell.id); return; }
+    aktuell.pos = i + 1;
+    const ziel = aktuell.start + (liste[i][1] - vorher) * 1000;
+    if (ziel > Date.now()) await warteEcht(ziel - Date.now());
+  }
   async function sag(id, handlungen, nach = 500) {
-    marken.push([id, Date.now()]);
+    aktuell = { id, start: Date.now(), pos: 0 };
+    marken.push([id, aktuell.start]);
     const d = (F.dauern[id] || 3) * 1000;
     await Promise.all([warteEcht(d + nach * 0.75), handlungen ? handlungen() : null]);
   }
@@ -168,10 +181,12 @@
   // ---------- 2 Öffnen ----------
   zeigeSchritt('1  Lied öffnen');
   await sag('s02', async () => {
+    await bis('Öffnen');
     await klick('oeffnen', true);
+    await bis('wähle');
     await k.laden(F.lied);
-    await warte(800);
-    await fahre(...mitte('welle'), 900);
+    await bis('Welle');
+    await fahre(...mitte('welle'), 700);
   });
   const dauer = k.quellen[0].dauer;
   const welleX = (s, d = dauer) => { const r = $('welle').getBoundingClientRect(); return r.left + (s / d) * r.width; };
@@ -180,52 +195,55 @@
   // ---------- 3 Anhören ----------
   zeigeSchritt('2  Hineinhören');
   await sag('s03', async () => {
+    await bis('grünen');
     await klick('play');
-    await warte(3000);
     // auf die Taktzahlen oben in der Welle zeigen
-    { const r = $('welle').getBoundingClientRect(); await fahre(r.left + r.width * 0.3, r.top + 14, 900); await warte(1200); await fahre(r.left + r.width * 0.45, r.top + 14, 900); }
-    await warte(1500);
-    await fahre(...mitte('rasterAn'), 900);
+    const r = $('welle').getBoundingClientRect();
+    await bis('Zahlen');
+    await fahre(r.left + r.width * 0.3, r.top + 14, 700);
+    await bis('Takte');
+    await fahre(r.left + r.width * 0.45, r.top + 14, 700);
+    await bis('rasten');
+    await fahre(...mitte('rasterAn'), 700);
   }, 1500);
   await klick('play');
 
   // ---------- 4 Erster Teil ----------
   zeigeSchritt('3  Anfang markieren  →  «＋ In Montage»');
   await sag('s04', async () => {
-    await warte(3500);
+    await bis('Ziehe');
     // von rechts nach links ziehen: links liegt der grüne Anfangsgriff
-    await ziehe(welleX(92), welleY(), welleX(0.2), welleY(), 2600);
-    await warte(1200);
+    await ziehe(welleX(92), welleY(), welleX(0.2), welleY(), 2400);
+    await bis('klickst');
     await klick('alsTeil');
-    await warte(800);
-    await fahre(clipLage(0).x + clipLage(0).b / 2, clipLage(0).y + 40, 900);
+    await bis('Unten');
+    await fahre(clipLage(0).x + clipLage(0).b / 2, clipLage(0).y + 40, 800);
   });
 
   // ---------- 5 Zweiter Teil ----------
   zeigeSchritt('4  Fortsetzung markieren  →  «＋ In Montage»');
   await sag('s05', async () => {
-    await warte(1200);
-    await ziehe(welleX(122), welleY(), welleX(200), welleY(), 2400);
-    await warte(1500);
+    await bis('markierst');
+    await ziehe(welleX(122), welleY(), welleX(200), welleY(), 2200);
+    await bis('wieder');
     await klick('alsTeil');
   });
 
   // ---------- 6 Passend ----------
   zeigeSchritt('Automatisch im Takt geschnitten');
   await sag('s06', async () => {
-    await warte(1500);
+    await bis('Eins');
     const c = clipLage(1);
-    await fahre(c.x, c.y + c.hh / 2, 1000);
-    await warte(3000);
-    await fahre(...mitte('neueLaenge'), 1000);
+    await fahre(c.x, c.y + c.hh / 2, 800);
   });
 
   // ---------- 7 Rechtsklick, Übergang anhören ----------
   zeigeSchritt('Rechtsklick wie in WaveLab');
   await sag('s07', async () => {
+    await bis('Rechtsklick');
     const c = clipLage(1);
     await rechtsklick(c.x + Math.min(160, c.b / 3), c.y + c.hh * 0.62);
-    await warte(4200);
+    await bis('wählst');
     await menue('Übergang zum vorherigen Clip anhören');
   }, 200);
   await warte(8500);
@@ -234,43 +252,44 @@
   // ---------- W1 Zweites Lied öffnen ----------
   zeigeSchritt('5  Zweites Lied: «＋ Weiteres Lied»');
   await sag('w1', async () => {
-    await warte(1500);
+    await bis('Weiteres');
     await klick(document.querySelector('.reiter.plus'), true);
+    await bis('wähle');
     await k.weiteresLied(F.lied2);
-    await warte(1200);
+    await bis('B');
     const rb = [...document.querySelectorAll('.reiter')].find((b) => b.textContent.includes('B'));
-    if (rb) await fahre(...mitte(rb), 900);
-    await warte(2500);
+    if (rb) await fahre(...mitte(rb), 700);
+    await bis('erste');
     const ra = [...document.querySelectorAll('.reiter')].find((b) => b.textContent.trim().startsWith('A'));
-    if (ra) await fahre(...mitte(ra), 900);
+    if (ra) await fahre(...mitte(ra), 700);
   });
   const dauerB = k.quellen[1].dauer;
 
   // ---------- W2 Stück aus dem zweiten Lied einfügen ----------
   zeigeSchritt('6  Stück aus Lied B  →  «＋ In Montage»');
   await sag('w2', async () => {
-    await warte(1800);
+    await bis('Markiere');
     // von rechts nach links ziehen (links liegt der Anfangsgriff)
-    await ziehe(welleX(180, dauerB), welleY(), welleX(150, dauerB), welleY(), 2400);
-    await warte(1200);
+    await ziehe(welleX(180, dauerB), welleY(), welleX(150, dauerB), welleY(), 2200);
+    await bis('klicke');
     await klick('alsTeil');
-    await warte(1500);
+    await bis('Spur');
     const c = clipLage(k.E.teile.length - 1);
-    await fahre(c.x + c.b / 2, c.y + c.hh / 2, 1000);
+    await fahre(c.x + c.b / 2, c.y + c.hh / 2, 800);
   });
 
-  // ---------- W3 Verschieben und zurück ----------
+  // ---------- W3 Verschieben, zurück und wieder in die Mitte ----------
   zeigeSchritt('Verschieben: in der Mitte packen und ziehen');
   await sag('w3', async () => {
-    await warte(800);
+    await bis('verschiebst');
     const c = clipLage(k.E.teile.length - 1), z = clipLage(1);
-    await ziehe(c.x + c.b / 2, c.y + c.hh * 0.4, z.x + 20, c.y + c.hh * 0.4, 2200);
-    await warte(3000);
+    await ziehe(c.x + c.b / 2, c.y + c.hh * 0.4, z.x + 20, c.y + c.hh * 0.4, 2000);
+    await bis('Pfeil');
     await klick('rueck');
-    await warte(2500);
     // wieder in die Mitte legen – dort bleibt es (Wunsch 20.12.2026)
+    await bis('legen');
     const c2 = clipLage(k.E.teile.length - 1), z2 = clipLage(1);
-    await ziehe(c2.x + c2.b / 2, c2.y + c2.hh * 0.4, z2.x + 20, c2.y + c2.hh * 0.4, 2000);
+    await ziehe(c2.x + c2.b / 2, c2.y + c2.hh * 0.4, z2.x + 20, c2.y + c2.hh * 0.4, 1800);
   });
 
   // ---------- W4 Übergang ins zweite Lied anhören ----------
@@ -278,7 +297,6 @@
   await sag('w4', async () => {
     const c = clipLage(1);
     await rechtsklick(c.x + Math.min(120, c.b / 3), c.y + c.hh * 0.62);
-    await warte(900);
     await menue('Übergang zum vorherigen Clip anhören');
   }, 200);
   await warte(9000);
@@ -287,16 +305,18 @@
   // ---------- 8 Einblenden ----------
   zeigeSchritt('7  Einblenden');
   await sag('s08', async () => {
+    await bis('Reiter');
     await klick(reiter('blenden'));
-    await warte(2500);
+    await bis('ziehst');
     await regler('ein', 3);
   });
 
   // ---------- 9 Ausblenden mit Hall ----------
   zeigeSchritt('8  Ausblenden mit Hall');
   await sag('s09', async () => {
+    await bis('ziehst');
     await regler('aus', 8);
-    await warte(1200);
+    await bis('Hall');
     await klick(document.querySelector('#fxEnde [data-fx="hall"]'));
   }, 200);
   await klick(reiter('bearbeiten'));
@@ -308,17 +328,20 @@
   zeigeSchritt('Form der Blende: Rechtsklick auf die Blende');
   await sag('s10', async () => {
     const c = clipLage(k.E.teile.length - 1);
+    await bis('Rechtsklick');
     await rechtsklick(c.x + c.b - 9, c.y + c.hh * 0.4);
-    await warte(2600);
+    await bis('Logarithmisch');
     await menue('Logarithmisch');
-    await fahre(c.x + c.b - 60, c.y + 30, 900);
+    await bis('Kurve');
+    await fahre(c.x + c.b - 60, c.y + 30, 700);
   });
 
   // ---------- 11 Tempo ----------
   zeigeSchritt('9  Tempo');
   await sag('s11', async () => {
+    await bis('Reiter');
     await klick(reiter('klang'));
-    await warte(2500);
+    await bis('hier');
     await regler('tempo', 105);
   }, 300);
   await k.tempoVorbereiten();
@@ -329,28 +352,31 @@
   // ---------- 12 Lautstärke ----------
   zeigeSchritt('10  Lautstärke');
   await sag('s12', async () => {
+    await bis('Regler');
     await regler('laut', 3);
-    await warte(600);
+    await bis('leiser');
     await regler('laut', 0);
   });
 
   // ---------- 13 Normalisieren ----------
   zeigeSchritt('11  Normalisieren');
   await sag('s13', async () => {
+    await bis('Reiter');
     await klick(reiter('lautheit'));
-    await warte(2600);
+    await bis('Streaming');
     await auswahl('normalisieren', '-14');
   });
 
-  // ---------- 14 Speichern ----------
+  // ---------- 14 Rendern ----------
   zeigeSchritt('12  Rendern = fertiges Lied speichern');
   await sag('s14', async () => {
+    await bis('Reiter');
     await klick(reiter('rendern'));
-    await warte(7000);
-    await fahre(...mitte('vorlageSpeichern'), 900);
-    await warte(3500);
+    await bis('Vorlage');
+    await fahre(...mitte('vorlageSpeichern'), 700);
+    await bis('Format');
     await auswahl('format', 'wav24');
-    await warte(2000);
+    await bis('Speichern');
     await klick('speichern', true);
   });
   // Wirklich speichern, aber im Hintergrund (sonst steht das Bild still, bis die Datei fertig ist)

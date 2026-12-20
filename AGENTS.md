@@ -82,3 +82,5 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Video 2 (20.12.2026): zweites Lied «This Is Me» (Wunsch, statt «What Is Love»), Refrain 150–180 s als Schluss; 96 BPM wird auf 82 % (Halbtakt zu 158 BPM) angeglichen. Aufruf: film-aufnehmen.ps1 -Lied <A> -Lied2 <B> -Ordner test-out/film2; Stimme mit TEMPO=+12% (Standard in sprechen.mjs); film.js Handlungen 25 % schneller.
 - 1.4.9: Neues Erklärvideo (mit zweitem Lied) auf dem Server; Hinweis «Neues Erklärvideo» erscheint noch einmal (anleitungGesehen = 3). Altes Video auf dem Server als .erklaervideo-alt.mp4 behalten.
 - 1.5.0 (Rückmeldung «ich sehe gar keine Zahlen»): Taktzahlen in der Welle weiss auf dunklem Schild, nur jeder 1./2./4./8./… Takt beschriftet (mind. 44 px Abstand) – vorher fehlten sie bei langen Liedern ganz. Video neu aufgenommen, Katja zeigt auf die Zahlen.
+
+- Erklärvideo synchron (20.12.2026): sprechen.mjs schreibt Wortzeiten (woerter.json, wordBoundaryEnabled); in film.js wartet jede Handlung mit bis('Wort') auf das gesprochene Wort. Neue Handlungen immer an ein Wort aus texte.json binden, keine festen Wartezeiten.

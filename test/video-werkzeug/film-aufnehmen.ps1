@@ -6,8 +6,9 @@ $projekt = Split-Path (Split-Path $PSScriptRoot)
 $o = ($Ordner -replace '\\', '/').TrimEnd('/') + '/'
 Remove-Item -Recurse -Force (Join-Path $Ordner 'bilder') -ErrorAction SilentlyContinue
 $dauern = Get-Content (Join-Path $Ordner 'stimme\dauern.json') -Raw -Encoding utf8
+$woerter = Get-Content (Join-Path $Ordner 'stimme\woerter.json') -Raw -Encoding utf8
 $film = @{ lied = ($Lied -replace '\\', '/'); lied2 = ($Lied2 -replace '\\', '/'); ordner = $o } | ConvertTo-Json -Compress
-$kopf = "window.__film = Object.assign($film, { dauern: $dauern });`n"
+$kopf = "window.__film = Object.assign($film, { dauern: $dauern, woerter: $woerter });`n"
 $skript = Join-Path $Ordner 'film-lauf.js'
 [IO.File]::WriteAllText($skript, $kopf + [IO.File]::ReadAllText((Join-Path $projekt 'test\film.js')))
 Push-Location $projekt
