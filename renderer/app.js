@@ -1293,8 +1293,8 @@ document.addEventListener('keydown', (ev) => {
   ev.stopImmediatePropagation();
 }, true);
 // Einmal nach dem Update auf das Video hinweisen (nicht im Prüfmodus)
-if (localStorage.getItem('anleitungGesehen') !== '2' && !ks.testModus) {
-  localStorage.setItem('anleitungGesehen', '2');
+if (localStorage.getItem('anleitungGesehen') !== '3' && !ks.testModus) {
+  localStorage.setItem('anleitungGesehen', '3');
   setTimeout(() => meldung('Neues Erklärvideo – oben rechts auf «Hilfe» klicken', 9000), 1200);
 }
 
