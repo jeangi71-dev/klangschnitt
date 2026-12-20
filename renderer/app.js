@@ -692,9 +692,16 @@ function einfuegeStelle(x, r) {
 }
 function streifenTreffer(x, y) {
   const { r } = streifenLayout(sv.clientWidth);
+  // Markierter Clip hat Vorrang, auch knapp neben seinen Rändern (9 px): erst anklicken, dann Länge ziehen
+  const g = r.find((o) => o.i === wahl);
+  if (g && (Math.abs(x - g.x) < 9 || Math.abs(x - g.x - g.b) < 9) && (y === undefined || (y >= g.y && y <= g.y + g.hh) || !r.some((o) => y >= o.y && y <= o.y + o.hh))) return g;
   const im = r.filter((o) => x >= o.x && x <= o.x + o.b);
-  if (y === undefined || im.length < 2) return im[0];
-  return im.find((o) => y >= o.y && y <= o.y + o.hh) || im[0];
+  if (im.length < 2) return im[0];
+  // Überlappende Clips (Überblendung): der zuletzt gezeichnete (rechte, obenauf).
+  // Vorher gewann immer der linke: Ziehen am rechten Clip veränderte den linken (Rückmeldung 20.12.2026).
+  const inSpur = y === undefined ? im : im.filter((o) => y >= o.y && y <= o.y + o.hh);
+  const k = inSpur.length ? inSpur : im;
+  return k[k.length - 1];
 }
 // Griffe der Blenden in der Montage
 function blendGriff(x, y) {
@@ -1055,7 +1062,7 @@ function reiterWahl(name) {
 }
 for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => reiterWahl(b.dataset.tab));
 // ---------- Teile bearbeiten ----------
-const randVon = (o, x) => (x - o.x < 9 ? 'q' : o.x + o.b - x < 9 ? 'z' : null);
+const randVon = (o, x) => (Math.abs(x - o.x) < 9 ? 'q' : Math.abs(o.x + o.b - x) < 9 ? 'z' : null);
 // Anfang (q) oder Ende (z) eines Teils setzen, innerhalb des Lieds und mindestens 0,2 s lang
 function randSetzen(i, rand, wert) {
   const t = E.teile[i];
@@ -1708,4 +1715,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, streifenLayout, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, streifenLayout, streifenTreffer, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, teile: teileWirk(), quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };

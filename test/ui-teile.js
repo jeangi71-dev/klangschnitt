@@ -46,8 +46,9 @@
   log.push(`Teil 1 Anfang ${q0} → ${k.E.teile[0].q.toFixed(2)}, Anzeige ${document.getElementById('teilQ').textContent}`);
   const z0 = k.E.teile[0].z;
   const rechts = box.left + 4 + (sv.clientWidth > 0 ? 0 : 0);
-  // rechten Rand des ersten Teils suchen und 40 px nach links ziehen
-  let xr = 0; for (let x = 60; x < 600; x++) { sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + x, clientY: box.top + 30, bubbles: true })); if (sv.style.cursor === 'ew-resize' && x > 200) { xr = x; break; } }
+  // rechten Rand des ersten Teils 40 px nach links ziehen
+  // Ende von Teil 1 suchen: Zieh-Mauszeiger und der Treffer ist Teil 1 (rechter Clip hat in der Überlappung Vorrang)
+  let xr = 0; for (let x = 60; x < 900; x++) { const ev = new PointerEvent('pointermove', { clientX: box.left + x, clientY: box.top + 30, bubbles: true }); sv.dispatchEvent(ev); if (sv.style.cursor === 'ew-resize' && x > 200 && k.streifenTreffer(ev.offsetX, ev.offsetY)?.i === 0) { xr = x; break; } }
   sv.dispatchEvent(new PointerEvent('pointerdown', { clientX: box.left + xr, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   sv.dispatchEvent(new PointerEvent('pointerup', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));
