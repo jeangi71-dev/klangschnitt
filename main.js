@@ -12,6 +12,8 @@ const argv = process.argv.slice(1);
 const flag = (n) => { const a = argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : null; };
 const TEST = !!flag('test-js') || !!flag('test-shot') || !!flag('test-video');
 if (process.env.KLANGSCHNITT_TEST || TEST) app.setPath('userData', path.join(app.getPath('temp'), 'klangschnitt-test'));
+// Film fürs Erklärvideo: auch weiterzeichnen, wenn das Fenster verdeckt ist
+if (flag('test-film')) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 let win = null;
 const AUDIO = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|aif|aiff|aifc|wma|mp4|webm)$/i;
@@ -34,16 +36,48 @@ function fenster() {
     backgroundColor: '#14161b', title: 'Nicole schneidet den Song', show: !flag('test-shot'),
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { additionalArguments: TEST ? ['--test-modus'] : [], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+    webPreferences: { backgroundThrottling: !flag('test-film'), additionalArguments: TEST ? ['--test-modus'] : [], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.removeMenu();
   // Auf kleineren Bildschirmen das ganze Fenster nutzen, damit die Teile-Leiste Platz hat
-  if (!flag('test-shot') && screen.getPrimaryDisplay().workAreaSize.height < 1000) win.maximize();
+  if (!flag('test-shot') && !flag('test-video') && screen.getPrimaryDisplay().workAreaSize.height < 1000) win.maximize();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Erklärvideo: Bilder aus dem Programm aufnehmen (nur im Prüfmodus)
   if (flag('test-video')) {
     win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(0.8));
     ipcMain.handle('test-bild', async (_e, datei) => { const b = await win.webContents.capturePage(); fs.writeFileSync(datei, b.toPNG()); return b.getSize(); });
+  }
+  // Echte Filmaufnahme (nur Prüfmodus): jedes gezeichnete Bild als JPEG mit Zeitstempel,
+  // Maus- und Tastenereignisse wie von einer echten Maus
+  if (flag('test-film')) {
+    let film = null;
+    ipcMain.handle('test-film', (_e, an, ordner) => {
+      if (an) {
+        fs.mkdirSync(ordner, { recursive: true });
+        film = { ordner, n: 0, liste: [], letzt: 0, t0: Date.now() };
+        win.webContents.beginFrameSubscription(false, (img) => {
+          const t = Date.now();
+          if (!film || t - film.letzt < 30) return;
+          film.letzt = t;
+          const datei = path.join(film.ordner, `b${String(++film.n).padStart(6, '0')}.jpg`);
+          fs.writeFile(datei, img.toJPEG(92), () => {});
+          film.liste.push([t, path.basename(datei)]);
+        });
+        win.webContents.invalidate();
+        return film.t0;
+      }
+      win.webContents.endFrameSubscription();
+      fs.writeFileSync(path.join(film.ordner, 'bilder.json'), JSON.stringify(film.liste));
+      const n = film.n; film = null;
+      return n;
+    });
+    ipcMain.handle('test-maus', (_e, typ, x, y, opt = {}) => {
+      const z = win.webContents.getZoomFactor();
+      win.webContents.sendInputEvent({ type: typ, x: Math.round(x * z), y: Math.round(y * z), button: opt.button || 'left', clickCount: opt.clickCount || 1, modifiers: opt.modifiers || [] });
+    });
+    ipcMain.handle('test-taste', (_e, typ, keyCode, modifiers = []) => win.webContents.sendInputEvent({ type: typ, keyCode, modifiers }));
+    ipcMain.handle('test-datei', (_e, datei, daten) => { fs.writeFileSync(datei, Buffer.from(daten)); return true; });
+    ipcMain.handle('test-zeit', () => Date.now());
   }
   win.webContents.on('did-finish-load', async () => {
     if (offeneDatei) win.webContents.send('datei-oeffnen', offeneDatei);

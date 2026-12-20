@@ -55,3 +55,4 @@ Eigenes Projekt (nicht Klangwerk). Electron-Programm, Ton wird mit ffmpeg (ffmpe
 - Studioqualität (für Shows): Spitzenbegrenzung −1 dBTP vierfach überabgetastet, Umrechnung mit langem Kaiser-Filter (SoX fehlt in ffmpeg-static), WAV 24 Bit und FLAC 24 Bit, bei WAV 16 Bit Dithering (triangular_hp). `npm test` prüft Spitze ≤ −0,8 dB.
 - Test Montage/Menüs: `test/ui-montage.js`.
 - Erklärvideo von 1.3.1 zeigt noch das alte Aussehen; neues Video folgt (echte Aufnahme, Stimme Katja Neural).
+- Update bereit (1.4.1, Wunsch: oben zu klein): grosses Fenster in der Mitte mit «Jetzt neu starten» / «Später». Filmmodus --test-film=1 (nur Prüfmodus): Bildaufnahme mit Zeitstempeln, echte Maus-/Tastenereignisse, für das Erklärvideo.

@@ -154,3 +154,9 @@ select option{background:#202327}
 .wz.gross{padding:7px 13px;font-size:13.5px;font-weight:600}
 .wz.p{background:var(--acc);color:#fff;border-color:var(--acc)}.wz.p:hover:not(:disabled){background:#5aa0ff}
 .top>.wz.p{background:var(--acc);border-color:var(--acc)}
+/* Update bereit: gross in der Mitte */
+.updatebox{max-width:560px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:34px 40px}
+.updatebox h2{font-size:26px;margin:0}
+.updatebox p{margin:0;color:var(--mut,#aab);font-size:15px;line-height:1.5}
+.updatesymbol{width:76px;height:76px;border-radius:50%;background:#1f8f5f;color:#fff;font-size:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 10px #1f8f5f33}
+.updategross{font-size:20px;padding:14px 34px;font-weight:700}

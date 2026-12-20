@@ -1625,8 +1625,13 @@ $('mehrereLos').addEventListener('click', async () => {
 ks.bei('update-bereit', (v) => {
   $('updateVersion').textContent = v;
   $('update').hidden = false;
+  // Gross in der Mitte zeigen (Wunsch 20.12.2026: oben war es zu klein)
+  $('updateModalVersion').textContent = v;
+  $('updateModal').hidden = false;
 });
 $('updateJetzt').addEventListener('click', () => ks.updateJetzt());
+$('updateModalJetzt').addEventListener('click', () => ks.updateJetzt());
+$('updateModalSpaeter').addEventListener('click', () => { $('updateModal').hidden = true; });
 ks.bei('datei-oeffnen', (p) => laden(p));
 
 // ---------- Start ----------
