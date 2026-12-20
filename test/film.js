@@ -208,6 +208,25 @@
   }, 1500);
   await klick('play');
 
+  // ---------- K1 Lied kürzen: Ablauf vorschlagen (1.6.0) ----------
+  zeigeSchritt('Lied kürzen: «Ablauf vorschlagen»');
+  await sag('k1', async () => {
+    await bis('kürzen');
+    await fahre(...mitte('zielLaenge'), 800);
+    await bis('Länge');
+    await auswahl('zielLaenge', '120');
+    await bis('klicke');
+    await klick('ablaufVorschlag');
+    await bis('farbig');
+    { const r = $('welle').getBoundingClientRect(); await fahre(r.left + r.width * 0.35, r.top + 29, 800); await warte(500); await fahre(r.left + r.width * 0.6, r.top + 29, 900); }
+    await bis('Eins');
+    { const c = clipLage(1); await fahre(c.x + 4, c.y + c.hh / 2, 800); }
+    await bis('Anderer');
+    await klick('ablaufAnders');
+    await bis('Ganzes');
+    await klick('aufloesen');
+  });
+
   // ---------- 4 Erster Teil ----------
   zeigeSchritt('3  Anfang markieren  →  «＋ In Montage»');
   await sag('s04', async () => {
@@ -400,7 +419,7 @@
 
   // ---------- 15 Schluss ----------
   zeigeSchritt('');
-  t = titel('Viel Spass beim Schneiden!', 'Rückgängig: Strg + Z');
+  t = titel('Viel Spass, Nicole!', 'Rückgängig: Strg + Z');
   t.style.opacity = 0; await warte(50); t.style.opacity = 1;
   await sag('s15', null, 1500);
 

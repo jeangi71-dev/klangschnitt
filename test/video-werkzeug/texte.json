@@ -1,7 +1,8 @@
 {
-  "s01": "Hallo! In diesem Video zeige ich dir, wie du mit «Nicole schneidet den Song» ein Lied kürzt, ein Stück aus einem zweiten Lied einbaust, und alles mit sanften Blenden als fertige Datei speicherst.",
+  "s01": "Hallo Nicole! In diesem Video zeige ich dir, wie du mit «Nicole schneidet den Song» ein Lied kürzt, ein Stück aus einem zweiten Lied einbaust, und alles mit sanften Blenden als fertige Datei speicherst.",
   "s02": "Zuerst öffnest du dein Lied. Klicke oben links auf «Öffnen» und wähle die Datei aus. Oben, im Fenster «Audio-Datei», siehst du jetzt das ganze Lied als Welle.",
   "s03": "Mit dem grünen Knopf, oder mit der Leertaste, hörst du hinein. Die weissen Zahlen oben in der Welle zählen die Takte. Darauf rasten deine Schnitte ein.",
+  "k1": "Am schnellsten kürzt du ein Lied rechts unter «Lied kürzen». Wähle die Länge, zum Beispiel zwei Minuten, und klicke «Ablauf vorschlagen». Das Programm erkennt Intro, Strophe und Refrain, oben farbig angezeigt, und lässt Wiederholungen weg. Die Schnitte liegen auf der Eins. Mit «Anderer Vorschlag» bekommst du eine andere Fassung. Hier machen wir es aber von Hand, damit du alles siehst. Mit «Ganzes Lied» ist wieder alles da.",
   "s04": "Wir wollen das Lied kürzen. Ziehe mit der Maus über den Anfang, bis zu der Stelle, wo du schneiden möchtest. Dann klickst du auf «In Montage». Unten, in der Montage, erscheint dein erster Clip.",
   "s05": "Jetzt markierst du das Stück, mit dem es weitergehen soll, hier ab zwei Minuten. Und wieder: «In Montage». Was dazwischen liegt, fällt einfach weg.",
   "s06": "Das Programm schneidet automatisch auf der Eins im Takt und blendet weich über. So hört man den Schnitt nicht.",
@@ -18,5 +19,5 @@
   "s12": "Mit dem Regler «Lautstärke» machst du das ganze Lied lauter oder leiser.",
   "s13": "Im Reiter «Lautheit» stellst du das Normalisieren ein, zum Beispiel auf Streaming, minus vierzehn LUFS. Dann ist dein Lied genau so laut wie andere Lieder.",
   "s14": "Zum Schluss kommt das Rendern. Rendern heisst: Das Programm rechnet aus allen Stücken, Blenden und Effekten das fertige Lied, und speichert es als neue Datei. Im Reiter «Rendern» kannst du deine Einstellungen als Vorlage merken. Unten wählst du das Format, zum Beispiel WAV mit vierundzwanzig Bit, und klickst auf «Speichern». Dein Original bleibt immer unverändert.",
-  "s15": "Fertig! Hast du dich vertan, geht es mit Steuerung und Z immer einen Schritt zurück. Viel Spass beim Schneiden!"
+  "s15": "Fertig! Hast du dich vertan, geht es mit Steuerung und Z immer einen Schritt zurück. Also, Nicole, viel Spass beim Schneiden! Tschüss!"
 }
