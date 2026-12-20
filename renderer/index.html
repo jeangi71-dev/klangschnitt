@@ -7,100 +7,132 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Werkzeugleiste: Datei, Werkzeuge, Raster, Transport -->
 <div class="top">
   <div class="logo"><img src="logo.svg" alt="">Nicole schneidet den Song</div>
-  <div class="file" id="dateiInfo">· Keine Datei geöffnet</div>
+  <div class="gruppe">
+    <button class="wz" id="oeffnen" title="Datei öffnen (Strg+O)">📂 Öffnen</button>
+    <button class="wz" id="mehrere" title="Mehrere Dateien auf einmal bearbeiten">🗂 Stapel</button>
+    <button class="wz" id="rueck" title="Rückgängig (Strg+Z)">↶</button>
+  </div>
+  <div class="gruppe" title="Werkzeuge für die markierten Bereiche">
+    <button class="wz blau gross" id="alsTeil" title="Markierung als Clip in die Montage übernehmen (Einfg)">＋ In Montage</button>
+    <button class="wz gross" id="teilen" title="Schere: an der Abspielstelle schneiden (S)">✂ Schneiden</button>
+    <button class="wz" id="ausschneiden" title="Markierung löschen, Lücke schliesst sich">⌫ Löschen</button>
+    <button class="wz" id="behalten" title="Nur die Markierung behalten (Zuschneiden)">⧉ Zuschneiden</button>
+    <button class="wz" id="markWeg" title="Markierungen aufheben (Esc)">✕</button>
+  </div>
+  <label class="schalter" title="Takte anzeigen; Markierungen und Ränder rasten auf den Schlägen ein (Alt = frei)"><input type="checkbox" id="rasterAn" checked><i></i>Raster: Takt <b id="rasterInfo"></b></label>
   <div class="sp"></div>
-  <div class="update" id="update" hidden>Update <b id="updateVersion"></b> ist bereit <button class="btn klein" id="updateJetzt">Jetzt neu starten</button></div>
-  <button class="btn" id="rueck" title="Rückgängig (Strg+Z)">↶ Rückgängig</button>
-  <button class="btn" id="oeffnen">📂 Öffnen</button>
-  <button class="btn" id="mehrere">🗂 Mehrere Dateien</button>
-  <button class="btn" id="anleitung" title="Erklärvideo: so funktioniert das Programm">❓ Anleitung</button>
+  <div class="transport">
+    <button class="tr" id="zumAnfang" title="Zum Anfang (Pos1)">⏮</button>
+    <button class="play" id="play" title="Abspielen / Stopp (Leertaste)">▶</button>
+    <button class="tr" id="zumEnde" title="Zum Ende (Ende)">⏭</button>
+    <div class="time"><span id="zeit">0:00,0</span><small>/ <span id="gesamt">0:00</span></small></div>
+  </div>
+  <div class="update" id="update" hidden>Update <b id="updateVersion"></b> bereit <button class="wz" id="updateJetzt">Neu starten</button></div>
+  <button class="wz gross p" id="speichernOben" title="Fertiges Lied speichern (Strg+S)">💾 Speichern</button>
+  <button class="wz" id="anleitung" title="Erklärvideo">❓</button>
 </div>
 
-<div class="wrap" id="haupt">
-  <div class="wave">
-    <div class="info">
-      <div class="quellen" id="quellen" hidden></div>
-      <span class="chip gruen">
-        <button class="mini" data-schub="start:-0.1" title="0,1 s früher">‹</button>
-        Anfang <b id="anfangZeit">0:00,0</b>
-        <button class="mini" data-schub="start:0.1" title="0,1 s später">›</button>
-      </span>
-      <span class="chip rot">
-        <button class="mini" data-schub="ende:-0.1" title="0,1 s früher">‹</button>
-        Ende <b id="endeZeit">0:00,0</b>
-        <button class="mini" data-schub="ende:0.1" title="0,1 s später">›</button>
-      </span>
-      <label class="chk klein" title="Takte und Schläge anzeigen; Markierungen rasten auf den Schlägen ein (Alt-Taste = frei)"><input type="checkbox" id="rasterAn" checked><i></i>Takt-Raster <b id="rasterInfo"></b></label>
-      <span>Neue Länge <b id="neueLaenge">0:00</b></span>
-      <div class="sp"></div>
-      <div class="smart">
-        <button class="btn" id="stille" title="Stille am Anfang und Ende automatisch wegschneiden">✨ Stille wegschneiden</button>
-        <button class="btn" id="refrain" title="Den lautesten Teil von 30 Sekunden auswählen">🎯 Refrain finden</button>
+<!-- Reiter wie in der Audio-Montage -->
+<div class="reiterzeile">
+  <button class="tab on" data-tab="bearbeiten">Bearbeiten</button>
+  <button class="tab" data-tab="blenden">Blenden</button>
+  <button class="tab" data-tab="klang">Lautstärke &amp; Tempo</button>
+  <button class="tab" data-tab="lautheit">Lautheit</button>
+  <button class="tab" data-tab="rendern">Rendern</button>
+  <div class="sp"></div>
+  <div class="file" id="dateiInfo">Keine Datei geöffnet</div>
+</div>
+
+<div class="arbeit" id="haupt">
+  <div class="mitte">
+    <!-- Audio-Datei: Quelle, aus der man Stücke markiert -->
+    <section class="fenster wave">
+      <div class="fkopf">
+        <b class="ftitel">Audio-Datei</b>
+        <div class="quellen" id="quellen" hidden></div>
+        <span class="chip gruen">
+          <button class="mini" data-schub="start:-0.1" title="0,1 s früher">‹</button>
+          Anfang <b id="anfangZeit">0:00,0</b>
+          <button class="mini" data-schub="start:0.1" title="0,1 s später">›</button>
+        </span>
+        <span class="chip rot">
+          <button class="mini" data-schub="ende:-0.1" title="0,1 s früher">‹</button>
+          Ende <b id="endeZeit">0:00,0</b>
+          <button class="mini" data-schub="ende:0.1" title="0,1 s später">›</button>
+        </span>
+        <div class="sp"></div>
+        <button class="wz" id="stille" title="Stille am Anfang und Ende wegschneiden">✨ Stille weg</button>
+        <button class="wz" id="refrain" title="Den lautesten Teil von 30 Sekunden markieren">🎯 Refrain</button>
       </div>
-    </div>
-    <div class="markleiste">
-      <span class="mut" id="markInfo">Ziehe in der Wellenform, um Teile zu markieren · Strg+Ziehen = weitere Markierung</span>
-      <button class="btn p klein" id="alsTeil">＋ Als Teil übernehmen</button>
-      <button class="btn rot klein" id="ausschneiden">✂ Aus dem Lied schneiden</button>
-      <button class="btn klein" id="behalten">⧉ Nur das behalten</button>
-      <button class="btn klein" id="teilen" title="Taste S">｜ Hier teilen</button>
-      <button class="btn klein" id="markWeg" title="Esc">✕ Markierungen</button>
-    </div>
-    <div class="leinwand" id="leinwandBox">
-      <canvas id="welle"></canvas>
-      <div class="leer" id="leer">
-        <div class="leer-titel">Musikdatei hierher ziehen</div>
-        <div>oder <button class="btn p" id="oeffnen2">📂 Datei öffnen</button></div>
-        <div class="mut">MP3, WAV, FLAC, M4A, OGG, AIFF und weitere</div>
+      <div class="markleiste"><span class="mut" id="markInfo">Ziehe in der Wellenform, um Teile zu markieren</span></div>
+      <div class="leinwand" id="leinwandBox">
+        <canvas id="welle"></canvas>
+        <div class="leer" id="leer">
+          <div class="leer-titel">Musikdatei hierher ziehen</div>
+          <div>oder <button class="btn p" id="oeffnen2">📂 Datei öffnen</button></div>
+          <div class="mut">MP3, WAV, FLAC, M4A, OGG, AIFF und weitere</div>
+        </div>
+        <div class="laedt" id="laedt" hidden><div class="kreis"></div><span id="laedtText">Wird geladen …</span></div>
       </div>
-      <div class="laedt" id="laedt" hidden><div class="kreis"></div><span id="laedtText">Wird geladen …</span></div>
-    </div>
-    <div class="tl" id="zeitachse"></div>
-    <div class="ctrl">
-      <button class="btn" id="zumAnfang" title="Zum Anfang">⏮</button>
-      <button class="play" id="play" title="Abspielen (Leertaste)">▶</button>
-      <button class="btn" id="zumEnde" title="Zum Ende">⏭</button>
-      <div class="time"><span id="zeit">0:00,0</span> <small>/ <span id="gesamt">0:00</span></small></div>
-      <button class="btn" id="anfangHoeren">▶ Anfang vorhören</button>
-      <button class="btn" id="endeHoeren">▶ Ende vorhören</button>
-      <div class="sp"></div>
-      <button class="btn" id="anfangHier" title="Taste A">⇤ Anfang hier</button>
-      <button class="btn" id="endeHier" title="Taste E">Ende hier ⇥</button>
-    </div>
-    <div class="teilkopf">
-      <span class="mut" id="teilInfo">Neue Reihenfolge – Teile mit der Maus verschieben · Doppelklick = vorhören · Entf = entfernen</span>
-      <div class="sp"></div>
-      <span class="randzeile" id="randzeile" title="Anfang und Ende des gewählten Teils fein verschieben (je 0,05 s)"><span>Anfang</span><button class="btn mini" data-rand="q:-0.05">‹</button><b id="teilQ">–</b><button class="btn mini" data-rand="q:0.05">›</button><span>Ende</span><button class="btn mini" data-rand="z:-0.05">‹</button><b id="teilZ">–</b><button class="btn mini" data-rand="z:0.05">›</button><button class="btn klein" id="uebergangHoeren" title="Den Übergang vor diesem Teil anhören">▶ Anhören</button></span>
-      <button class="btn klein gruen" id="passend" title="Schnitte ohne Stille und auf dem Takt, Tempo wie Lied A (Tonhöhe bleibt), alle Teile gleich laut">✨ Passend machen</button>
-      <label class="chk klein" title="Beim Einfügen von Teilen automatisch passend machen"><input type="checkbox" id="autoPassend" checked><i></i>Automatisch</label>
-      <button class="btn klein" id="doppeln">⧉ Doppeln</button>
-      <button class="btn klein" id="entfernen">✕ Entfernen</button>
-      <span class="mut">Übergang</span>
-      <select id="uebergang" class="klein-sel">
-        <option value="0.01">Hart</option>
-        <option value="0.1">Kurz 0,1 s</option>
-        <option value="0.5">Weich 0,5 s</option>
-        <option value="1">Weich 1 s</option>
-        <option value="2">Lang 2 s</option>
-      </select>
-      <button class="btn klein" id="aufloesen" title="Zurück zum ganzen Lied">↺ Ganzes Lied</button>
-    </div>
-    <div class="streifen"><canvas id="streifen"></canvas></div>
+      <div class="tl" id="zeitachse"></div>
+    </section>
+
+    <!-- Montage: Spuren mit Clips, Überblendungen, Blenden -->
+    <section class="fenster montage">
+      <div class="fkopf">
+        <b class="ftitel">Montage</b>
+        <span class="mut" id="teilInfo"></span>
+        <div class="sp"></div>
+        <span>Länge <b id="neueLaenge">0:00</b></span>
+      </div>
+      <div class="streifen"><canvas id="streifen"></canvas></div>
+    </section>
   </div>
 
-  <div class="cards">
-    <div class="card">
-      <h3><span class="dot blau"></span>Klang</h3>
-      <div class="row"><label>Lautstärke <b id="lautWert">0 dB</b></label><input type="range" id="laut" min="-12" max="12" step="0.5" value="0" data-standard="0"></div>
-      <div class="row"><label>Tempo <b id="tempoWert">100 %</b></label><input type="range" id="tempo" min="50" max="150" step="1" value="100" data-standard="100"></div>
-      <div class="mut klein-text">🎼 Tonhöhe bleibt immer gleich · Studioqualität</div>
-      <div class="normzeile"><span>Normalisieren</span><select id="normalisieren" class="klein-sel" title="Gleicht die fertige Datei auf einen Standard an"><option value="aus">Aus</option><option value="-14">Streaming −14 LUFS</option><option value="-16">Podcast −16 LUFS</option><option value="-23">Radio/TV −23 LUFS</option><option value="-9">Laut −9 LUFS</option><option value="spitze">Spitze auf −1 dB</option></select></div>
+  <!-- Inspektor rechts -->
+  <aside class="insp">
+    <div class="panel" data-panel="bearbeiten">
+      <h4>Clip</h4>
+      <div class="randzeile" id="randzeile">
+        <div class="feinzeile"><span>Anfang</span><button class="btn mini" data-rand="q:-0.05">‹</button><b id="teilQ">–</b><button class="btn mini" data-rand="q:0.05">›</button></div>
+        <div class="feinzeile"><span>Ende</span><button class="btn mini" data-rand="z:-0.05">‹</button><b id="teilZ">–</b><button class="btn mini" data-rand="z:0.05">›</button></div>
+      </div>
+      <div class="knopfgitter">
+        <button class="btn klein" id="doppeln" title="Clip duplizieren (Strg+D)">⧉ Duplizieren</button>
+        <button class="btn klein" id="entfernen" title="Clip entfernen (Entf)">✕ Entfernen</button>
+      </div>
+      <h4>Überblendung</h4>
+      <div class="feld"><span>Länge</span>
+        <select id="uebergang" class="klein-sel">
+          <option value="0.01">Hart</option>
+          <option value="0.1">Kurz 0,1 s</option>
+          <option value="0.5">Weich 0,5 s</option>
+          <option value="1">Weich 1 s</option>
+          <option value="2">Lang 2 s</option>
+        </select>
+      </div>
+      <div class="feld"><span>Form</span><select id="kurveUeber" class="klein-sel"><option value="linear">Linear</option><option value="sinus">Sinus (*)</option><option value="wurzel">Quadratwurzel (*)</option><option value="sinusoid">Sinusoid</option><option value="log">Logarithmisch</option><option value="exp">Exponentiell</option><option value="expplus">Exponentiell+</option></select></div>
+      <button class="btn klein voll" id="uebergangHoeren" title="Den Übergang vor dem gewählten Clip anhören">▶ Übergang anhören</button>
+      <h4>Automatisch</h4>
+      <button class="btn klein gruen voll" id="passend" title="Schnitte ohne Stille auf der Eins, Tempo wie Lied A (Tonhöhe bleibt), alle Clips gleich laut">✨ Passend machen</button>
+      <label class="schalter klein" title="Beim Einfügen von Clips automatisch passend machen"><input type="checkbox" id="autoPassend" checked><i></i>Beim Einfügen automatisch</label>
+      <button class="btn klein voll" id="aufloesen" title="Montage leeren, zurück zum ganzen Lied">↺ Ganzes Lied</button>
+      <h4>Vorhören</h4>
+      <div class="knopfgitter">
+        <button class="btn klein" id="anfangHoeren">▶ Anfang</button>
+        <button class="btn klein" id="endeHoeren">▶ Ende</button>
+        <button class="btn klein" id="anfangHier" title="Taste A">⇤ Anfang hier</button>
+        <button class="btn klein" id="endeHier" title="Taste E">Ende hier ⇥</button>
+      </div>
     </div>
-    <div class="card">
-      <h3><span class="dot gruen"></span>Anfang</h3>
-      <div class="row"><label>Einblenden <b id="einWert">0,0 s</b></label><input type="range" class="gruen" id="ein" min="0" max="15" step="0.5" value="0" data-standard="0"></div>
+
+    <div class="panel" data-panel="blenden" hidden>
+      <h4><span class="dot gruen"></span>Einblenden</h4>
+      <div class="row"><label>Länge <b id="einWert">0,0 s</b></label><input type="range" class="gruen" id="ein" min="0" max="15" step="0.5" value="0" data-standard="0"></div>
+      <div class="feld"><span>Kurve</span><select id="kurveEin" class="klein-sel"><option value="linear">Linear</option><option value="sinus">Sinus (*)</option><option value="wurzel">Quadratwurzel (*)</option><option value="sinusoid">Sinusoid</option><option value="log">Logarithmisch</option><option value="exp">Exponentiell</option><option value="expplus">Exponentiell+</option></select></div>
       <div class="fx" id="fxAnfang">
         <button data-fx="kein" class="on"><span>–</span>Ohne</button>
         <button data-fx="echo"><span>🔁</span>Echo</button>
@@ -109,10 +141,9 @@
         <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
         <button data-fx="anlaufen"><span>🚀</span>Anlaufen</button>
       </div>
-    </div>
-    <div class="card">
-      <h3><span class="dot rot"></span>Ende</h3>
-      <div class="row"><label>Ausblenden <b id="ausWert">0,0 s</b></label><input type="range" class="rot" id="aus" min="0" max="20" step="0.5" value="0" data-standard="0"></div>
+      <h4><span class="dot rot"></span>Ausblenden</h4>
+      <div class="row"><label>Länge <b id="ausWert">0,0 s</b></label><input type="range" class="rot" id="aus" min="0" max="20" step="0.5" value="0" data-standard="0"></div>
+      <div class="feld"><span>Kurve</span><select id="kurveAus" class="klein-sel"><option value="linear">Linear</option><option value="sinus">Sinus (*)</option><option value="wurzel">Quadratwurzel (*)</option><option value="sinusoid">Sinusoid</option><option value="log">Logarithmisch</option><option value="exp">Exponentiell</option><option value="expplus">Exponentiell+</option></select></div>
       <div class="fx" id="fxEnde">
         <button data-fx="kein" class="on"><span>–</span>Ohne</button>
         <button data-fx="echo"><span>🔁</span>Echo</button>
@@ -121,26 +152,47 @@
         <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
         <button data-fx="bremse"><span>🐢</span>Bremse</button>
       </div>
+      <div class="mut klein-text">(*) hält die Lautstärke beim Überblenden gleich. Tipp: Die Blenden lassen sich auch in der Montage an den weissen Griffen ziehen.</div>
     </div>
-  </div>
 
-  <div class="bottom">
-    <span class="mut">Vorlage</span>
-    <select id="vorlage"></select>
-    <button class="btn" id="vorlageSpeichern">＋ Als Vorlage speichern</button>
-    <span class="mut abstand">Speichern als</span>
-    <select id="format">
-      <option value="mp3">MP3 · 320 kbit/s</option>
-      <option value="m4a">M4A · 256 kbit/s</option>
-      <option value="flac">FLAC · verlustfrei</option>
-      <option value="wav">WAV · unkomprimiert</option>
-      <option value="ogg">OGG Vorbis</option>
-    </select>
-    <div class="sp"></div>
-    <span class="mut" id="version"></span>
-    <span class="mut">Original bleibt unverändert</span>
-    <button class="btn p gross" id="speichern">💾 Speichern</button>
-  </div>
+    <div class="panel" data-panel="klang" hidden>
+      <h4>Lautstärke</h4>
+      <div class="row"><label>Gesamt <b id="lautWert">0 dB</b></label><input type="range" id="laut" min="-12" max="12" step="0.5" value="0" data-standard="0"></div>
+      <h4>Tempo</h4>
+      <div class="row"><label>Gesamt <b id="tempoWert">100 %</b></label><input type="range" id="tempo" min="50" max="150" step="1" value="100" data-standard="100"></div>
+      <div class="mut klein-text">🎼 Tonhöhe bleibt immer gleich · Studioqualität. Clips aus anderen Liedern werden mit «Passend machen» automatisch ins Tempo gebracht.</div>
+    </div>
+
+    <div class="panel" data-panel="lautheit" hidden>
+      <h4>Lautheit angleichen</h4>
+      <div class="feld"><span>Ziel</span><select id="normalisieren" class="klein-sel" title="Gleicht die fertige Datei auf einen Standard an"><option value="aus">Aus</option><option value="-14">Streaming −14 LUFS</option><option value="-16">Podcast −16 LUFS</option><option value="-23">Radio/TV −23 LUFS</option><option value="-9">Laut −9 LUFS</option><option value="spitze">Spitze auf −1 dB</option></select></div>
+      <div class="mut klein-text">Beim Speichern wird zuerst gemessen und dann genau auf den Zielwert gebracht. Alle Clips werden mit «Passend machen» gleich laut.</div>
+    </div>
+
+    <div class="panel" data-panel="rendern" hidden>
+      <h4>Vorlage</h4>
+      <select id="vorlage"></select>
+      <button class="btn klein voll" id="vorlageSpeichern">＋ Als Vorlage speichern</button>
+      <div class="mut klein-text">Eine Vorlage merkt sich Lautstärke, Tempo, Blenden und Effekte.</div>
+    </div>
+  </aside>
+</div>
+
+<!-- Statusleiste -->
+<div class="status">
+  <span class="mut">Lautheit</span><b id="lautheitAnzeige">–</b>
+  <div class="sp"></div>
+  <span class="mut" id="version"></span>
+  <span class="mut">Original bleibt unverändert</span>
+  <select id="format" title="Format der fertigen Datei">
+    <option value="mp3">MP3 · 320 kbit/s</option>
+    <option value="m4a">M4A · 256 kbit/s</option>
+    <option value="flac">FLAC · verlustfrei 24 Bit</option>
+    <option value="wav24">WAV · 24 Bit (Studio)</option>
+    <option value="wav">WAV · 16 Bit (CD)</option>
+    <option value="ogg">OGG Vorbis</option>
+  </select>
+  <button class="btn p" id="speichern" title="Fertiges Lied speichern (Strg+S)">💾 Speichern</button>
 </div>
 
 <div class="modal" id="mehrereModal" hidden>

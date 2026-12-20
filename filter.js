@@ -3,6 +3,8 @@
 'use strict';
 
 const SR = 44100;
+// Abtastraten-Umrechnung in Studioqualität (SoX ist in ffmpeg-static nicht eingebaut; swr mit langem Kaiser-Filter)
+const RS = 'filter_size=256:phase_shift=12:cutoff=0.98:filter_type=kaiser:kaiser_beta=12';
 
 // Hochwertige Tempoänderung ohne Tonhöhenänderung (auch für die Vorschau verwendet)
 const TEMPO = (t) => `rubberband=tempo=${zahl(t)}:pitchq=quality:transients=mixed:detector=compound:channels=together`;
@@ -94,8 +96,12 @@ function teilPlan(teile, x) {
  * in ihrer Reihenfolge, mit weichem Übergang e.uebergang (s). s = Nummer der Eingangsdatei
  * (mehrere Lieder möglich), f = Tempo des Teils, g = Lautstärke des Teils in dB. Ausgang [roh].
  */
+// Blendkurven wie in WaveLab → ffmpeg-Kurven (gleiche Formeln wie audio.js KURVEN)
+const KURVE_FF = { linear: 'tri', sinus: 'qsin', wurzel: 'squ', sinusoid: 'hsin', log: 'log', exp: 'qua', expplus: 'exp' };
+const ff = (k) => KURVE_FF[k] || 'qsin';
+
 function basis(e) {
-  const vor = (k) => `[${k}:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=${SR}`;
+  const vor = (k) => `[${k}:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=${SR}:${RS}`;
   const teile = (e.teile || []).filter((t) => t.z - t.q > 0.05);
   if (!teile.length) {
     const start = Math.max(0, e.start || 0);
@@ -116,7 +122,7 @@ function basis(e) {
   let vorher = 't0';
   for (let i = 1; i < n; i++) {
     const aus = i === n - 1 ? 'roh' : `x${i}`;
-    zeilen.push(`[${vorher}][t${i}]acrossfade=d=${zahl(p.d)}:c1=qsin:c2=qsin[${aus}]`);
+    zeilen.push(`[${vorher}][t${i}]acrossfade=d=${zahl(p.d)}:c1=${ff(e.kurveUeber)}:c2=${ff(e.kurveUeber)}[${aus}]`);
     vorher = aus;
   }
   return { zeilen, laenge: p.laenge };
@@ -128,7 +134,7 @@ function normModus(e) {
   return n === 'aus' ? null : n;
 }
 
-function baueFilter(e) {
+function baueFilter(e, bits = 0) {
   const tempo = Math.min(2, Math.max(0.5, e.tempo || 1));
   const b = basis(e);
   let dauer = b.laenge / tempo;
@@ -138,8 +144,8 @@ function baueFilter(e) {
   if (Math.abs(tempo - 1) > 0.001) kette.push(TEMPO(tempo));
   const ein = Math.min(e.einblenden || 0, dauer / 2);
   const aus = Math.min(e.ausblenden || 0, dauer / 2);
-  if (ein > 0) kette.push(`afade=t=in:st=0:d=${zahl(ein)}:curve=qsin`);
-  if (aus > 0) kette.push(`afade=t=out:st=${zahl(dauer - aus)}:d=${zahl(aus)}:curve=qsin`);
+  if (ein > 0) kette.push(`afade=t=in:st=0:d=${zahl(ein)}:curve=${ff(e.kurveEin)}`);
+  if (aus > 0) kette.push(`afade=t=out:st=${zahl(dauer - aus)}:d=${zahl(aus)}:curve=${ff(e.kurveAus)}`);
 
   const zeilen = [...b.zeilen, `[roh]${kette.length ? kette.join(',') : 'anull'}[haupt]`];
   const fa = e.effektAnfang && e.effektAnfang !== 'kein' ? e.effektAnfang : null;
@@ -190,8 +196,8 @@ function baueFilter(e) {
     if (e.nurMessen) schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11:print_format=json`);
     else if (e.messung) {
       const m = e.messung;
-      schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true`, `aresample=${SR}`);
-    } else schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11`, `aresample=${SR}`);
+      schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true`, `aresample=${SR}:${RS}`);
+    } else schluss.push(`loudnorm=I=${I}:TP=-1:LRA=11`, `aresample=${SR}:${RS}`);
   }
   if (e.nurMessen) {
     zeilen.push(`[${letzter}]${schluss.length ? schluss.join(',') : 'anull'}[aus]`);
@@ -199,7 +205,11 @@ function baueFilter(e) {
   }
   // Lautstärke nach dem Angleichen, damit der Regler immer wirkt
   if (e.lautDb) schluss.push(`volume=${zahl(e.lautDb, 2)}dB`);
-  schluss.push('alimiter=limit=0.97:level=false');
+  // Spitzenbegrenzung auf −1 dBTP (True Peak): vierfach überabgetastet begrenzen, damit auch
+  // Spitzen zwischen den Abtastwerten erfasst werden (Rundfunk-/Streaming-Norm)
+  schluss.push(`aresample=${SR * 4}:${RS}`, 'alimiter=limit=0.891:attack=5:release=50:level=false', `aresample=${SR}:${RS}`);
+  // Beim Verringern auf 16 Bit: Dithering (dreieckförmig, hochpassgeformt) gegen Verzerrungen in leisen Stellen
+  if (bits === 16) schluss.push('aresample=osf=s16:dither_method=triangular_hp');
   zeilen.push(`[${letzter}]${schluss.join(',')}[aus]`);
   return { graph: zeilen.join(';'), dauer };
 }
@@ -238,8 +248,9 @@ function messwerte(txt, norm) {
 const FORMATE = {
   mp3: { ext: 'mp3', args: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'], bild: true },
   m4a: { ext: 'm4a', args: ['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'], bild: true },
-  flac: { ext: 'flac', args: ['-c:a', 'flac'], bild: true },
-  wav: { ext: 'wav', args: ['-c:a', 'pcm_s16le'], bild: false },
+  flac: { ext: 'flac', args: ['-c:a', 'flac', '-sample_fmt', 's32', '-bits_per_raw_sample', '24'], bild: true, bits: 24 },
+  wav: { ext: 'wav', args: ['-c:a', 'pcm_s16le'], bild: false, bits: 16 },
+  wav24: { ext: 'wav', args: ['-c:a', 'pcm_s24le'], bild: false, bits: 24 },
   ogg: { ext: 'ogg', args: ['-c:a', 'libvorbis', '-q:a', '7'], bild: false },
 };
 
@@ -254,8 +265,8 @@ function eingaben(eingang, e) {
 
 // eingang: eine Datei oder eine Liste (erstes Lied = Nummer 0, liefert Titelangaben und Bild)
 function ffmpegArgs(eingang, ausgang, e, format, mitBild = true) {
-  const { graph, dauer } = baueFilter(e);
   const f = FORMATE[format] || FORMATE.mp3;
+  const { graph, dauer } = baueFilter(e, f.bits || 0);
   const args = ['-hide_banner', '-y', ...eingaben(eingang, e), '-filter_complex', graph, '-map', '[aus]'];
   if (mitBild && f.bild) args.push('-map', '0:v?', '-c:v', 'copy', '-disposition:v', 'attached_pic');
   args.push('-map_metadata', '0', ...f.args, ausgang);

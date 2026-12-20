@@ -116,6 +116,17 @@ function angleichDb(buf, start, ende, ziel = '-14') {
 }
 
 const qsin = (x) => Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, x)));
+// Blendkurven wie in WaveLab; gleiche Formeln wie ffmpeg afade (filter.js KURVE_FF)
+const KURVEN = {
+  linear: (x) => x,
+  sinus: qsin,
+  wurzel: (x) => Math.sqrt(x),
+  sinusoid: (x) => (1 - Math.cos(Math.PI * x)) / 2,
+  log: (x) => (x <= 0 ? 0 : Math.max(0, Math.min(1, 1 + 0.2 * Math.log10(x)))),
+  exp: (x) => x * x,
+  expplus: (x) => Math.exp(-11.512925464970227 * (1 - x)),
+};
+const kurve = (name) => { const f = KURVEN[name] || qsin; return (x) => f(Math.max(0, Math.min(1, x))); };
 
 // Gleiche Regel wie filter.js: höchstens die Hälfte des kürzesten Teils
 // Gleiche Rechnung wie filter.js (teilLaenge, uebergangDauer, teilPlan)
@@ -144,8 +155,9 @@ function teilPlan(teile, x) {
 
 // Teile in ihrer Reihenfolge aneinanderhängen, mit weichem Übergang (wie acrossfade in ffmpeg).
 // Nur für Teile ohne eigenes Tempo; mit Tempo rechnet ffmpeg (Rubber Band) im Hauptprozess.
-function zusammensetzen(ctx, buf, teile, x) {
+function zusammensetzen(ctx, buf, teile, x, kname) {
   const p = teilPlan(teile, x);
+  const kf = kurve(kname);
   const dS = Math.round(p.d * SR);
   const laengen = p.teile.map((t) => Math.max(1, Math.round((t.za - t.qa) * SR)));
   const total = laengen.reduce((s, n) => s + n, 0) - (teile.length - 1) * dS;
@@ -164,8 +176,8 @@ function zusammensetzen(ctx, buf, teile, x) {
       const aus = i < teile.length - 1 ? dS : 0;
       for (let k = 0; k < n; k++) {
         let v = (q[a + k] || 0) * f;
-        if (k < ein) v *= qsin(k / ein);
-        if (k >= n - aus) v *= qsin((n - k) / aus);
+        if (k < ein) v *= kf(k / ein);
+        if (k >= n - aus) v *= kf((n - k) / aus);
         const j = pos + k;
         if (j < o.length) o[j] += v;
       }
@@ -408,10 +420,11 @@ class Spieler {
     if (lA + lE > D) { const f = D / (lA + lE); lA *= f; lE *= f; }
     const ein = Math.min(e.einblenden || 0, D / 2);
     const aus = Math.min(e.ausblenden || 0, D / 2);
+    const kE = kurve(e.kurveEin), kA = kurve(e.kurveAus);
     const fadeAt = (x) => {
       let g = 1;
-      if (ein > 0 && x < ein) g *= qsin(x / ein);
-      if (aus > 0 && x > D - aus) g *= qsin((D - x) / aus);
+      if (ein > 0 && x < ein) g *= kE(x / ein);
+      if (aus > 0 && x > D - aus) g *= kA((D - x) / aus);
       return g;
     };
     const fxAt = (x) => (x < lA ? e.effektAnfang : x >= D - lE ? e.effektEnde : 'kein');
@@ -493,4 +506,4 @@ class Spieler {
   }
 }
 
-window.Ton = { zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, aufRaster, nullstelle, spitzen };
+window.Ton = { KURVEN, kurve, zuPuffer, wellenform, stilleGrenzen, refrain, angleichDb, Spieler, effektLaenge, NACHKLANG, uebergangDauer, zusammensetzen, einsatz, teilPlan, teilLaenge, bpm, stilleRand, raster, aufRaster, nullstelle, spitzen };

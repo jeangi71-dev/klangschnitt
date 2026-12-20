@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const ton = new Ton.Spieler();
 
-const STANDARD = { start: 0, ende: 0, lautDb: 0, tempo: 1, einblenden: 0, ausblenden: 0, effektAnfang: 'kein', effektEnde: 'kein', normalisieren: 'aus',
+const STANDARD = { start: 0, ende: 0, lautDb: 0, tempo: 1, einblenden: 0, ausblenden: 0, effektAnfang: 'kein', effektEnde: 'kein', normalisieren: 'aus', kurveEin: 'sinus', kurveAus: 'sinus', kurveUeber: 'sinus',
   teile: [], uebergang: 0.5, marken: [], zaehler: 0 };
 let E = { ...STANDARD };
 // Teile: { q, z (Quelle in s), nr (Nummer/Farbe) }. Markierungen: { a, b, nr }.
@@ -13,7 +13,7 @@ let kopfA = 0;        // Abspielposition in den zusammengesetzten Teilen (s, vor
 let arr = null;       // zusammengesetzte Teile als AudioBuffer (Tempo 100 %)
 let arrSchluessel = '';
 const hatTeile = () => E.teile.length > 0;
-const teilSchluessel = () => JSON.stringify([E.teile.map((t) => [t.s || 0, t.q, t.z, t.g || 0, t.f || 1]), E.uebergang]);
+const teilSchluessel = () => JSON.stringify([E.teile.map((t) => [t.s || 0, t.q, t.z, t.g || 0, t.f || 1]), E.uebergang, E.kurveUeber]);
 // Muss ffmpeg rechnen? (Tempo oder ein Teil mit eigenem Tempo)
 const mussStrecken = () => E.tempo !== 1 || E.teile.some((t) => Math.abs((t.f || 1) - 1) > 0.0005);
 // Anfang jedes Teils im Ergebnis (s, vor dem Tempo)
@@ -28,7 +28,7 @@ function quelleVon(a) {
 function arrAktuell() {
   if (!hatTeile() || !orig) { arr = null; arrSchluessel = ''; return; }
   const k = teilSchluessel();
-  if (k !== arrSchluessel) { arr = Ton.zusammensetzen(ton.ctx, quellen.map((q) => q.buf), E.teile, E.uebergang); arrSchluessel = k; }
+  if (k !== arrSchluessel) { arr = Ton.zusammensetzen(ton.ctx, quellen.map((q) => q.buf), E.teile, E.uebergang, E.kurveUeber); arrSchluessel = k; }
 }
 let datei = null;     // { pfad, name, dauer, kbit }
 let orig = null;      // AudioBuffer
@@ -139,7 +139,7 @@ function tempoVorbereiten() {
   const t = E.tempo;
   const pfad = datei.pfad;
   if (rechnet && rechnet.k === k) return rechnet.p;
-  const p = ks.gestreckt(hatTeile() ? quellen.map((q) => q.pfad) : pfad, t, hatTeile() ? E.teile.map(({ s, q, z, g }) => ({ s: s || 0, q, z, g: g || 0 })) : null, E.uebergang).then((u8) => {
+  const p = ks.gestreckt(hatTeile() ? quellen.map((q) => q.pfad) : pfad, t, hatTeile() ? E.teile.map(({ s, q, z, g, f }) => ({ s: s || 0, q, z, g: g || 0, f: f || 1 })) : null, E.uebergang, E.kurveUeber).then((u8) => {
     if (!datei || datei.pfad !== pfad) return;
     if (gestreckt.size > 3) gestreckt.delete(gestreckt.keys().next().value);
     gestreckt.set(k, Ton.zuPuffer(ton.ctx, u8));
@@ -487,24 +487,30 @@ function zeitachse() {
   box.append(ende);
 }
 
-// ---------- Teile-Leiste ----------
+// ---------- Montage (Spuren mit Clips, wie eine Audio-Montage) ----------
 const sv = $('streifen');
 const sg = sv.getContext('2d');
 let streifenZug = null;
 const miniCache = new Map();
-const ABLAGE = 150;
+const ABLAGE = 120, SPURKOPF = 104, LINEAL = 22;
 
-function streifenLayout(w) {
-  const teile = hatTeile() ? E.teile : (orig ? [{ s: 0, q: E.start, z: E.ende, nr: 0, ganz: true }] : []);
-  const frei = w - ABLAGE - 8;
-  const luecke = 10;
-  const summe = teile.reduce((s, t) => s + Ton.teilLaenge(t), 0) || 1;
-  let breiten = teile.map((t) => Math.max(60, (Ton.teilLaenge(t) / summe) * (frei - luecke * teile.length)));
-  const gesamt = breiten.reduce((s, b) => s + b, 0) + luecke * teile.length;
-  if (gesamt > frei) { const f = (frei - luecke * teile.length) / breiten.reduce((s, b) => s + b, 0); breiten = breiten.map((b) => b * f); }
-  let x = 4;
-  const r = teile.map((t, i) => { const o = { t, i, x, b: breiten[i] }; x += breiten[i] + luecke; return o; });
-  return { r, ablage: { x: Math.max(x, w - ABLAGE - 4), b: ABLAGE } };
+// Lage aller Clips: Zeit im Ergebnis (vor dem Gesamttempo) → Bildpunkte, Spur = Lied
+function streifenLayout(w, h = sv.clientHeight) {
+  const mit = hatTeile();
+  const teile = mit ? E.teile : (orig ? [{ s: 0, q: E.start, z: E.ende, nr: 0, ganz: true }] : []);
+  const plan = mit ? Ton.teilPlan(E.teile, E.uebergang) : null;
+  const gesamt = mit ? plan.laenge : Math.max(0.1, E.ende - E.start);
+  const x0 = SPURKOPF + 6, breite = Math.max(50, w - x0 - ABLAGE - 12);
+  const pps = breite / Math.max(gesamt, 0.1);
+  const spuren = Math.max(1, quellen.length);
+  const spurH = Math.max(46, Math.min(120, (h - LINEAL - 4) / spuren));
+  const r = teile.map((t, i) => {
+    let a = 0, l = gesamt;
+    if (mit) { const p = plan.teile[i]; a = plan.an[i] - (p.q - p.qa) / p.f; l = p.l; }
+    const s = t.s || 0;
+    return { t, i, x: x0 + a * pps, b: Math.max(6, l * pps), y: LINEAL + 2 + s * spurH, hh: spurH - 4, a, l };
+  });
+  return { r, x0, pps, gesamt, spurH, spuren, d: mit ? plan.d : 0, ablage: { x: w - ABLAGE - 4, b: ABLAGE } };
 }
 
 function streifenZeichnen() {
@@ -513,92 +519,169 @@ function streifenZeichnen() {
   if (sv.width !== Math.round(w * dpr) || sv.height !== Math.round(h * dpr)) { sv.width = Math.round(w * dpr); sv.height = Math.round(h * dpr); }
   sg.setTransform(dpr, 0, 0, dpr, 0, 0);
   sg.clearRect(0, 0, w, h);
-  const { r, ablage } = streifenLayout(w);
-  const mehrere = quellen.length > 1;
-  r.forEach(({ t, i, x, b }) => {
-    if (streifenZug && streifenZug.bewegt && streifenZug.i === i) return;
-    teilZeichnen(t, x, b, h, i === wahl && hatTeile(), mehrere);
-  });
-  // Übergangszeichen zwischen den Teilen
-  if (hatTeile()) {
-    sg.strokeStyle = '#9b8cff'; sg.lineWidth = 1.5;
-    for (let k = 1; k < r.length; k++) {
-      const x = r[k].x - 5;
-      sg.beginPath(); sg.moveTo(x - 5, h - 10); sg.lineTo(x + 5, 10); sg.moveTo(x - 5, 10); sg.lineTo(x + 5, h - 10); sg.stroke();
+  const L = streifenLayout(w, h);
+  const { r, x0, pps, spurH, spuren } = L;
+  const xT = (t) => x0 + t * pps;
+  // Spuren und Spurköpfe
+  for (let k = 0; k < spuren; k++) {
+    const y = LINEAL + 2 + k * spurH;
+    sg.fillStyle = k % 2 ? '#1b1d21' : '#191b1f'; sg.fillRect(SPURKOPF, y, w - SPURKOPF, spurH);
+    sg.fillStyle = '#2a2d33'; sg.fillRect(0, y, SPURKOPF, spurH - 1);
+    sg.fillStyle = '#111'; sg.fillRect(0, y + spurH - 1, w, 1);
+    sg.fillStyle = '#e4e6ea'; sg.font = 'bold 12px Segoe UI';
+    sg.fillText(`Spur ${k + 1}`, 10, y + 18);
+    sg.fillStyle = '#959aa5'; sg.font = '11px Segoe UI';
+    const n = quellen[k] ? quellen[k].name.replace(/\.[^.]+$/, '') : '';
+    sg.fillText(`${BUCHST[k]} · ${n.length > 12 ? n.slice(0, 11) + '…' : n}`, 10, y + 34);
+  }
+  sg.fillStyle = '#111'; sg.fillRect(SPURKOPF - 1, 0, 1, h);
+  // Lineal mit Takten (Tempo von Lied A) oder Sekunden
+  sg.fillStyle = '#24272c'; sg.fillRect(0, 0, w, LINEAL);
+  sg.fillStyle = '#111'; sg.fillRect(0, LINEAL, w, 1);
+  if (orig) {
+    const ra = rasterAn() ? liedRaster(0) : null;
+    sg.font = '10px Segoe UI';
+    if (ra) {
+      const takt = 4 * ra.P;
+      const jede = Math.max(1, Math.ceil(28 / (takt * pps)));
+      for (let n = 0, t = 0; t <= L.gesamt + 0.001; n++, t += takt) {
+        const x = xT(t);
+        sg.fillStyle = n % jede ? '#2c3036' : '#3a3f47'; sg.fillRect(x, n % jede ? 14 : 6, 1, LINEAL - (n % jede ? 14 : 6));
+        sg.fillStyle = 'rgba(255,255,255,0.05)'; sg.fillRect(x, LINEAL, 1, h - LINEAL);
+        if (n % jede === 0) { sg.fillStyle = '#aab0ba'; sg.fillText(String(n + 1), x + 3, 13); }
+      }
+    } else {
+      const schritte = [1, 2, 5, 10, 15, 30, 60, 120];
+      const st = schritte.find((v) => v * pps > 60) || 120;
+      for (let t = 0; t <= L.gesamt; t += st) {
+        const x = xT(t);
+        sg.fillStyle = '#3a3f47'; sg.fillRect(x, 8, 1, LINEAL - 8);
+        sg.fillStyle = '#aab0ba'; sg.fillText(zeit(t, false), x + 3, 13);
+      }
     }
   }
-  // Ablage
-  sg.setLineDash([6, 4]); sg.strokeStyle = '#465066'; sg.lineWidth = 1;
-  sg.beginPath(); sg.roundRect(ablage.x + 0.5, 6.5, ablage.b - 1, h - 13, 8); sg.stroke(); sg.setLineDash([]);
-  sg.fillStyle = '#9aa1b2'; sg.font = '12px Segoe UI'; sg.textAlign = 'center';
-  sg.fillText(E.marken.length ? 'Markierung mit ＋' : 'Markieren und', ablage.x + ablage.b / 2, h / 2 - 3);
-  sg.fillText(E.marken.length ? 'hier anfügen' : '＋ drücken', ablage.x + ablage.b / 2, h / 2 + 13);
-  sg.textAlign = 'left';
-  // Gezogener Teil und Einfügestelle
-  if (streifenZug && streifenZug.bewegt) {
-    const zi = einfuegeStelle(streifenZug.x, r);
-    const xs = zi < r.length ? r[zi].x - 5 : (r.length ? r[r.length - 1].x + r[r.length - 1].b + 5 : 4);
-    sg.fillStyle = '#ffffff'; sg.fillRect(xs - 1.5, 2, 3, h - 4);
-    const o = r[streifenZug.i];
-    sg.globalAlpha = 0.85;
-    teilZeichnen(o.t, streifenZug.x - streifenZug.dx, o.b, h, true, mehrere);
+  sg.fillStyle = '#959aa5'; sg.font = '11px Segoe UI'; sg.fillText(rasterAn() ? 'Takte' : 'Zeit', 10, 15);
+  const mehrere = quellen.length > 1;
+  r.forEach((o) => {
+    if (streifenZug && streifenZug.bewegt && streifenZug.i === o.i) return;
+    clipZeichnen(o, o.x, o.i === wahl && hatTeile(), mehrere);
+  });
+  // Überblendungen: Kreuz über der Überlappung
+  if (hatTeile() && L.d > 0.02) {
+    sg.strokeStyle = '#ffffff'; sg.lineWidth = 1.3; sg.globalAlpha = 0.85;
+    for (let k = 1; k < r.length; k++) {
+      const a = r[k].x, b = Math.min(r[k].x + L.d * pps, r[k - 1].x + r[k - 1].b);
+      if (b - a < 3) continue;
+      for (const o of [r[k - 1], r[k]]) {
+        sg.beginPath(); sg.moveTo(a, o.y + 18); sg.lineTo(b, o.y + o.hh); sg.moveTo(a, o.y + o.hh); sg.lineTo(b, o.y + 18); sg.stroke();
+      }
+    }
     sg.globalAlpha = 1;
   }
-  // Abspielkopf im Ergebnis
+  // Ein- und Ausblenden mit Griffen
   if (orig && r.length) {
-    const gesamt = rohLaenge();
-    const a = hatTeile() ? kopfA : kopf - E.start;
-    const an = hatTeile() ? teilAnfaenge() : [0];
-    let k = 0;
-    for (let i = an.length - 1; i >= 0; i--) if (a >= an[i]) { k = i; break; }
-    const t = r[k].t;
-    const anteil = Math.max(0, Math.min(1, (a - an[k]) / Ton.teilLaenge(t)));
-    if (gesamt > 0) { sg.fillStyle = '#ffffff'; sg.fillRect(r[k].x + 6 + anteil * (r[k].b - 6) - 1, 4, 2, h - 8); }
+    const f = r[0], l = r[r.length - 1];
+    const ein = E.einblenden * E.tempo * pps, aus = E.ausblenden * E.tempo * pps;
+    sg.strokeStyle = '#ffffff'; sg.lineWidth = 1.6;
+    // Kurvenform wie gewählt (Lautstärke 0 unten, 1 oben)
+    const linie = (x1, breite, o, k, rein) => {
+      const kf = Ton.kurve(k), oben = o.y + 18, unten = o.y + o.hh;
+      sg.beginPath();
+      for (let s = 0; s <= 40; s++) {
+        const u = s / 40, g = kf(rein ? u : 1 - u);
+        const px = x1 + u * breite, py = unten - g * (unten - oben);
+        s ? sg.lineTo(px, py) : sg.moveTo(px, py);
+      }
+      sg.stroke();
+    };
+    if (ein > 1) linie(f.x, ein, f, E.kurveEin, true);
+    const xe = l.x + l.b;
+    if (aus > 1) linie(xe - aus, aus, l, E.kurveAus, false);
+    for (const [x, y] of [[f.x + ein, f.y + 18], [xe - aus, l.y + 18]]) {
+      sg.fillStyle = '#ffffff'; sg.beginPath(); sg.rect(x - 5, y - 5, 10, 10); sg.fill();
+      sg.fillStyle = '#111'; sg.fillRect(x - 2, y - 2, 4, 4);
+    }
+  }
+  // Ablage für neue Clips
+  const ab = L.ablage;
+  sg.setLineDash([5, 4]); sg.strokeStyle = '#4a505a'; sg.lineWidth = 1;
+  sg.beginPath(); sg.rect(ab.x + 0.5, LINEAL + 6.5, ab.b - 1, Math.min(h - LINEAL - 13, spurH * spuren - 8)); sg.stroke(); sg.setLineDash([]);
+  sg.fillStyle = '#959aa5'; sg.font = '11.5px Segoe UI'; sg.textAlign = 'center';
+  const ym = LINEAL + Math.min(h - LINEAL, spurH * spuren) / 2;
+  sg.fillText(E.marken.length ? 'Markierung mit' : 'Markieren und', ab.x + ab.b / 2, ym - 3);
+  sg.fillText('«＋ In Montage»', ab.x + ab.b / 2, ym + 13);
+  sg.textAlign = 'left';
+  // Gezogener Clip und Einfügestelle
+  if (streifenZug && streifenZug.bewegt) {
+    const zi = einfuegeStelle(streifenZug.x, r);
+    const xs = zi < r.length ? r[zi].x : (r.length ? r[r.length - 1].x + r[r.length - 1].b : x0);
+    sg.fillStyle = '#f0c040'; sg.fillRect(xs - 1.5, LINEAL, 3, h - LINEAL);
+    const o = r[streifenZug.i];
+    sg.globalAlpha = 0.8; clipZeichnen(o, streifenZug.x - streifenZug.dx, true, mehrere); sg.globalAlpha = 1;
+  }
+  // Abspielkopf
+  if (orig && r.length) {
+    const t = hatTeile() ? kopfA : kopf - E.start;
+    const x = xT(Math.max(0, Math.min(L.gesamt, t)));
+    sg.fillStyle = '#ffffff'; sg.fillRect(x - 0.5, 0, 1.5, h);
+    sg.beginPath(); sg.moveTo(x - 6, 0); sg.lineTo(x + 7, 0); sg.lineTo(x + 0.5, 8); sg.fill();
   }
 }
 
-function teilZeichnen(t, x, b, h, gewaehlt, mehrere) {
-  const c = t.ganz ? '#4f8cff' : farbe(t.nr);
-  sg.fillStyle = c; sg.globalAlpha *= 0.18;
-  sg.beginPath(); sg.roundRect(x + 0.5, 6.5, b - 1, h - 13, 8); sg.fill();
-  sg.globalAlpha = sg.globalAlpha / 0.18;
-  sg.strokeStyle = gewaehlt ? '#ffffff' : c; sg.lineWidth = gewaehlt ? 2.5 : 1.5;
-  sg.beginPath(); sg.roundRect(x + 0.5, 6.5, b - 1, h - 13, 8); sg.stroke();
-  // kleine Wellenform
+function clipZeichnen(o, x, gewaehlt, mehrere) {
+  const { t, b, y, hh } = o;
+  const c = t.ganz ? '#3d8bff' : farbe(t.nr);
+  const alpha = sg.globalAlpha;
+  sg.fillStyle = c; sg.globalAlpha = alpha * 0.2; sg.fillRect(x, y, b, hh);
+  sg.globalAlpha = alpha * 0.55; sg.fillRect(x, y, b, 15); sg.globalAlpha = alpha;
+  sg.strokeStyle = gewaehlt ? '#ffffff' : c; sg.lineWidth = gewaehlt ? 2 : 1;
+  sg.strokeRect(x + 0.5, y + 0.5, b - 1, hh - 1);
   const q = quellen[t.s || 0];
-  if (q) {
-    const n = Math.max(1, Math.floor((b - 16) / 3));
+  if (q && b > 8) {
+    const n = Math.max(1, Math.floor((b - 4) / 2));
     const key = `${t.s || 0}|${t.q}|${t.z}|${n}`;
     let sp = miniCache.get(key);
-    if (!sp) { sp = Ton.spitzen(q.buf, t.q, t.z, n); miniCache.set(key, sp); if (miniCache.size > 200) miniCache.delete(miniCache.keys().next().value); }
+    if (!sp) { sp = Ton.spitzen(q.buf, t.q, t.z, n); miniCache.set(key, sp); if (miniCache.size > 300) miniCache.delete(miniCache.keys().next().value); }
     sg.fillStyle = c;
-    const mitte = h / 2 + 8, hoch = (h - 40) / 2;
-    for (let k = 0; k < n; k++) { const a = Math.max(1, sp[k] * hoch); sg.fillRect(x + 8 + k * 3, mitte - a, 2, a * 2); }
+    const mitte = y + 15 + (hh - 15) / 2, hoch = (hh - 21) / 2;
+    for (let k = 0; k < n; k++) { const a = Math.max(0.5, sp[k] * hoch); sg.fillRect(x + 2 + k * 2, mitte - a, 1.3, a * 2); }
   }
-  // Beschriftung
-  const text = t.ganz ? 'Ganzes Lied' : `${mehrere ? BUCHST[t.s || 0] + ' · ' : ''}${t.nr}`;
-  sg.font = 'bold 12px Segoe UI';
-  const tw = sg.measureText(text).width + 12;
-  if (b > tw + 10) {
-    sg.fillStyle = c; sg.beginPath(); sg.roundRect(x + 7, 11, tw, 18, 5); sg.fill();
-    sg.fillStyle = '#14161b'; sg.fillText(text, x + 13, 24);
-    sg.font = '11px Segoe UI'; sg.fillStyle = '#e8eaf0';
-    const dauer = zeit(Ton.teilLaenge(t)) + (Math.abs((t.f || 1) - 1) > 0.0005 ? `  ♩ ${Math.round(t.f * 100)} %` : '');
-    if (b > tw + sg.measureText(dauer).width + 24) sg.fillText(dauer, x + tw + 13, 24);
-  }
+  sg.save(); sg.beginPath(); sg.rect(x, y, b, 15); sg.clip();
+  sg.font = 'bold 11px Segoe UI'; sg.fillStyle = '#ffffff';
+  const text = t.ganz ? 'Ganzes Lied' : `${mehrere ? BUCHST[t.s || 0] + ' · ' : ''}${t.nr}  ${zeit(t.q)}`;
+  const tempo = Math.abs((t.f || 1) - 1) > 0.0005 ? `  ♩ ${Math.round(t.f * 100)} %` : '';
+  const laut = t.g ? `  ${t.g > 0 ? '+' : ''}${t.g.toFixed(1).replace('.', ',')} dB` : '';
+  sg.fillText(text + tempo + laut, x + 5, y + 11.5);
+  sg.restore();
 }
 
 function einfuegeStelle(x, r) {
   for (let k = 0; k < r.length; k++) if (x < r[k].x + r[k].b / 2) return k;
   return r.length;
 }
-function streifenTreffer(x) {
+function streifenTreffer(x, y) {
   const { r } = streifenLayout(sv.clientWidth);
-  return r.find((o) => x >= o.x && x <= o.x + o.b);
+  const im = r.filter((o) => x >= o.x && x <= o.x + o.b);
+  if (y === undefined || im.length < 2) return im[0];
+  return im.find((o) => y >= o.y && y <= o.y + o.hh) || im[0];
+}
+// Griffe der Blenden in der Montage
+function blendGriff(x, y) {
+  if (!orig) return null;
+  const { r, pps } = streifenLayout(sv.clientWidth);
+  if (!r.length) return null;
+  const f = r[0], l = r[r.length - 1];
+  const xe = f.x + E.einblenden * E.tempo * pps, xa = l.x + l.b - E.ausblenden * E.tempo * pps;
+  if (Math.abs(x - xe) < 8 && Math.abs(y - (f.y + 18)) < 9) return { art: 'ein', o: f, pps };
+  if (Math.abs(x - xa) < 8 && Math.abs(y - (l.y + 18)) < 9) return { art: 'aus', o: l, pps };
+  return null;
 }
 sv.addEventListener('pointerdown', (ev) => {
-  if (!orig || !hatTeile()) return;
-  const o = streifenTreffer(ev.offsetX);
+  if (!orig || ev.button !== 0) return;
+  const bg = blendGriff(ev.offsetX, ev.offsetY);
+  if (bg) { merken(); sv.setPointerCapture(ev.pointerId); streifenZug = { blende: bg.art, o: bg.o, pps: bg.pps }; return; }
+  if (!hatTeile()) return;
+  const o = streifenTreffer(ev.offsetX, ev.offsetY);
   if (!o) { wahl = -1; alles(); return; }
   waehlen(o.i);
   sv.setPointerCapture(ev.pointerId);
@@ -609,11 +692,21 @@ sv.addEventListener('pointerdown', (ev) => {
 });
 sv.addEventListener('pointermove', (ev) => {
   if (!streifenZug) {
-    const o = hatTeile() && streifenTreffer(ev.offsetX);
+    if (blendGriff(ev.offsetX, ev.offsetY)) { sv.style.cursor = 'ew-resize'; return; }
+    const o = hatTeile() && streifenTreffer(ev.offsetX, ev.offsetY);
     sv.style.cursor = o ? (randVon(o, ev.offsetX) ? 'ew-resize' : 'grab') : 'default';
     return;
   }
-  if (streifenZug.rand) { randSetzen(streifenZug.i, streifenZug.rand, streifenZug.w0 + (ev.offsetX - streifenZug.x0) * streifenZug.proSek); alles(); return; }
+  if (streifenZug.blende) {
+    const { o, pps } = streifenZug;
+    const s = streifenZug.blende === 'ein' ? (ev.offsetX - o.x) / pps : (o.x + o.b - ev.offsetX) / pps;
+    const max = streifenZug.blende === 'ein' ? 15 : 20;
+    const v = Math.max(0, Math.min(max, Math.round((s / E.tempo) * 2) / 2));
+    E[streifenZug.blende === 'ein' ? 'einblenden' : 'ausblenden'] = v;
+    alles();
+    return;
+  }
+  if (streifenZug.rand) { randSetzen(streifenZug.i, streifenZug.rand, rasterZeit(streifenZug.w0 + (ev.offsetX - streifenZug.x0) * streifenZug.proSek, ev)); alles(); return; }
   streifenZug.x = ev.offsetX;
   if (Math.abs(ev.offsetX - streifenZug.x0) > 5) streifenZug.bewegt = true;
   sv.style.cursor = 'grabbing';
@@ -623,6 +716,7 @@ sv.addEventListener('pointerup', () => {
   const z = streifenZug;
   streifenZug = null;
   if (!z) return;
+  if (z.blende) { const f = z.blende === 'ein' ? 'einblenden' : 'ausblenden'; setzen(f, E[f]); return; }
   if (z.rand) { teileGeaendert(); return; }
   if (z.bewegt) {
     const { r } = streifenLayout(sv.clientWidth);
@@ -641,12 +735,277 @@ sv.addEventListener('pointerup', () => {
 });
 sv.addEventListener('dblclick', (ev) => {
   if (!hatTeile()) { spielen(0); return; }
-  const o = streifenTreffer(ev.offsetX);
+  const o = streifenTreffer(ev.offsetX, ev.offsetY);
   if (!o) return;
   kopfA = teilAnfaenge()[o.i];
   spielen(kopfA / E.tempo);
 });
 
+// ---------- Rechtsklickmenü ----------
+// Einträge: { t: Text, k: Taste, f: Aktion, aus: gesperrt, an: Häkchen, unter: [...] }, '-' = Trennlinie, { titel }
+let kmenuOffen = [];
+function kmenuZu() { kmenuOffen.forEach((m) => m.remove()); kmenuOffen = []; }
+function kmenu(x, y, eintraege, tiefe = 0) {
+  kmenuOffen.slice(tiefe).forEach((m) => m.remove());
+  kmenuOffen = kmenuOffen.slice(0, tiefe);
+  const m = document.createElement('div');
+  m.className = 'kmenu';
+  for (const e of eintraege) {
+    if (e === '-') { m.append(Object.assign(document.createElement('div'), { className: 'tr' })); continue; }
+    if (e.titel) { m.append(Object.assign(document.createElement('div'), { className: 'titel', textContent: e.titel })); continue; }
+    const d = document.createElement('div');
+    d.className = 'e' + (e.aus ? ' aus' : '') + (e.unter ? ' unter' : '');
+    d.innerHTML = `<span class="h">${e.an ? '✓' : ''}</span><span></span>${e.k ? `<span class="k">${e.k}</span>` : ''}`;
+    d.children[1].textContent = e.t;
+    d.addEventListener('mouseenter', () => {
+      if (e.unter && !e.aus) { const r = d.getBoundingClientRect(); kmenu(r.right - 2, r.top - 5, e.unter, tiefe + 1); }
+      else kmenuOffen.slice(tiefe + 1).forEach((u) => u.remove()), (kmenuOffen = kmenuOffen.slice(0, tiefe + 1));
+    });
+    d.addEventListener('click', (ev) => { ev.stopPropagation(); if (e.aus || e.unter) return; kmenuZu(); e.f && e.f(); });
+    m.append(d);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(2, Math.min(x, innerWidth - r.width - 4))}px`;
+  m.style.top = `${Math.max(2, Math.min(y, innerHeight - r.height - 4))}px`;
+  kmenuOffen.push(m);
+}
+document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest('.kmenu')) kmenuZu(); }, true);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && kmenuOffen.length) { kmenuZu(); ev.stopImmediatePropagation(); } }, true);
+window.addEventListener('blur', kmenuZu);
+const klickeId = (id) => () => $(id).click();
+$('speichernOben').addEventListener('click', () => $('speichern').click());
+for (const k of ['kurveEin', 'kurveAus', 'kurveUeber']) $(k).addEventListener('change', () => { merken(); setzen(k, $(k).value); });
+
+// ---------- Rechtsklickmenüs der Montage (Aufbau wie im WaveLab-Handbuch) ----------
+const KURVEN_NAMEN = [['linear', 'Linear'], ['sinus', 'Sinus (*)'], ['wurzel', 'Quadratwurzel (*)'], ['sinusoid', 'Sinusoid'], ['log', 'Logarithmisch'], ['exp', 'Exponentiell'], ['expplus', 'Exponentiell+']];
+const FX_NAMEN = { kein: 'Ohne Effekt', echo: 'Echo', hall: 'Hall', radio: 'Radio', dumpf: 'Dumpf', anlaufen: 'Anlaufen (Platte startet)', bremse: 'Bremse (Platte stoppt)' };
+let clipAblage = null;   // kopierter Clip
+let fadeAblage = null;   // kopierte Blende { kurve, laenge }
+const kurvenMenue = (feld) => KURVEN_NAMEN.map(([k, t]) => ({ t, an: (E[feld] || 'sinus') === k, f: () => { merken(); setzen(feld, k); } }));
+function clipSpielen(i, vorlauf = 0) { kopfA = Math.max(0, teilAnfaenge()[i] - vorlauf); spielen(kopfA / E.tempo); }
+function clipEinfuegen(nach) {
+  if (!clipAblage) return;
+  merken();
+  if (!hatTeile()) ganzAlsTeil();
+  const t = { ...clipAblage, nr: ++E.zaehler };
+  E.teile.splice(Math.min(E.teile.length, nach + 1), 0, t);
+  wahl = Math.min(E.teile.length - 1, nach + 1);
+  teileGeaendert();
+}
+// Einträge, Wörter und Reihenfolge genau wie im WaveLab-Handbuch (Audiomontage).
+// Was dieses Programm nicht kann, steht grau da (aus: true), damit alles am gewohnten Ort ist.
+// Eigene Zusatzfunktionen stehen immer ganz unten unter «Zusätzlich».
+const NEIN = true;
+function fadeMenue(art) {
+  const ein = art === 'ein';
+  const feld = ein ? 'einblenden' : 'ausblenden', kf = ein ? 'kurveEin' : 'kurveAus', fx = ein ? 'effektAnfang' : 'effektEnde';
+  return [
+    { titel: ein ? 'Fade-In' : 'Fade-Out' },
+    { t: ein ? 'Fade-In-Bereich anzeigen' : 'Fade-Out-Bereich anzeigen', f: () => reiterWahl('blenden') },
+    '-',
+    { t: 'Kopieren', f: () => { fadeAblage = { kurve: E[kf], laenge: E[feld] }; meldung('Blende kopiert'); } },
+    { t: 'Einfügen', aus: !fadeAblage, f: () => { merken(); E[kf] = fadeAblage.kurve; setzen(feld, Math.min(ein ? 15 : 20, fadeAblage.laenge)); } },
+    { t: 'Nur Form einfügen', aus: !fadeAblage, f: () => { merken(); setzen(kf, fadeAblage.kurve); } },
+    { t: 'In ausgewählte Clips einfügen', aus: NEIN },
+    '-',
+    ...kurvenMenue(kf),
+    '-',
+    { titel: 'Zusätzlich' },
+    { t: 'Fade-Zeit', unter: [0, 0.5, 1, 2, 3, 5, 8, 10].map((s) => ({ t: s ? `${String(s).replace('.', ',')} s` : 'Keine Blende', an: E[feld] === s, f: () => { merken(); setzen(feld, s); } })) },
+    { t: 'Effekt', unter: Object.entries(FX_NAMEN).filter(([k]) => k !== (ein ? 'bremse' : 'anlaufen')).map(([k, t]) => ({ t, an: E[fx] === k, f: () => { merken(); setzen(fx, k); } })) },
+  ];
+}
+function aktiverClipMenue(o) {
+  const i = o.i, mit = hatTeile();
+  return [
+    { titel: 'Aktiver Clip' },
+    { t: 'PlugIns bearbeiten', f: () => reiterWahl('blenden') },
+    { t: 'Quelle bearbeiten', aus: !mit, f: () => waehlen(i) },
+    { t: 'Cubase/Nuendo-Projekt bearbeiten', aus: NEIN },
+    '-',
+    { t: 'Ganzen Clip anzeigen', aus: !mit, f: () => waehlen(i) },
+    '-',
+    { t: 'Clip wiedergeben', f: () => (mit ? clipSpielen(i) : spielen(0)) },
+    { t: 'Clip mit Preroll wiedergeben', aus: !mit, f: () => clipSpielen(i, 2) },
+    { t: 'Clip innerhalb des Auswahlbereichs wiedergeben', aus: NEIN },
+    '-',
+    { t: 'Am Positionszeiger teilen', k: 'S', f: klickeId('teilen') },
+    '-',
+    { t: 'Ausschneiden', k: 'Strg+X', aus: !mit, f: () => { clipAblage = { ...E.teile[i] }; waehlen(i); $('entfernen').click(); } },
+    { t: 'Kopieren', k: 'Strg+C', aus: !mit, f: () => { clipAblage = { ...E.teile[i] }; meldung('Clip kopiert'); } },
+    { t: 'Löschen', k: 'Entf', aus: !mit, f: () => { waehlen(i); $('entfernen').click(); } },
+    '-',
+    { t: 'Klonen und ersetzen', aus: NEIN },
+    { t: 'Audiodatei ersetzen', aus: NEIN },
+    '-',
+    { t: 'Zeitkorrektur bis zum Positionszeiger', f: () => reiterWahl('klang') },
+    { t: 'Tonhöhenkorrektur', aus: NEIN },
+    '-',
+    { t: 'Clip speichern', aus: NEIN },
+    '-',
+    { titel: 'Zusätzlich' },
+    { t: 'Einfügen', k: 'Strg+V', aus: !clipAblage, f: () => clipEinfuegen(mit ? i : 0) },
+    { t: 'Duplizieren', k: 'Strg+D', aus: !mit, f: () => { waehlen(i); $('doppeln').click(); } },
+    { t: 'Übergang zum vorherigen Clip anhören', aus: !mit || i === 0, f: () => { waehlen(i); $('uebergangHoeren').click(); } },
+  ];
+}
+function clipsMenue(o) {
+  const mit = hatTeile(), mk = E.marken.length > 0, i = o ? o.i : -1;
+  return [
+    { titel: 'Clips' },
+    { t: 'Ausschneiden', aus: !mit || i < 0, f: () => { clipAblage = { ...E.teile[i] }; waehlen(i); $('entfernen').click(); } },
+    { t: 'Kopieren', aus: !mit || i < 0, f: () => { clipAblage = { ...E.teile[i] }; meldung('Clip kopiert'); } },
+    { t: 'Unbearbeitete Clips in die aktive Spur kopieren', aus: NEIN },
+    '-',
+    { t: 'Clip aus Auswahl erzeugen', aus: !mk, f: klickeId('alsTeil') },
+    { t: 'Auswahlbereich auf stummgeschaltete Unterspur verschieben', aus: NEIN },
+    { t: 'Auswahlbereich löschen', aus: !mk, f: klickeId('ausschneiden') },
+    '-',
+    { t: 'Ausgewählte Clips rendern', aus: !orig, f: klickeId('speichern') },
+    { t: 'Super-Clips aus ausgewähltem Clip erzeugen', aus: NEIN },
+    '-',
+    { t: 'Ausgewählte Clips vergrößern', aus: !mit || i < 0, f: () => waehlen(i) },
+    '-',
+    { t: 'Mitten-/Seitenkanäle anzeigen/ausblenden', aus: NEIN },
+    { t: 'Mitte-/Seitenspuren aus ausgewählten Clips erzeugen', aus: NEIN },
+    '-',
+    { t: 'Ausgewählte Clips stummschalten/Stummschaltung aufheben', aus: NEIN },
+    { t: 'Ausgewählte Clips sperren/Sperre aufheben', aus: NEIN },
+    { t: 'Verschieben und Größe verändern sperren/erlauben', aus: NEIN },
+    '-',
+    { t: 'Alle Clips auswählen', aus: NEIN },
+    { t: 'Clips auf aktiver Spur auswählen', aus: NEIN },
+    { t: 'Clips in Auswahlbereich auswählen', aus: NEIN },
+    { t: 'Clips vor dem Positionszeiger auswählen (aktive Spur)', aus: NEIN },
+    { t: 'Clips links vom Positionszeiger auswählen (alle Spuren)', aus: NEIN },
+    { t: 'Clips hinter dem Positionszeiger auswählen (aktive Spur)', aus: NEIN },
+    { t: 'Clips rechts vom Positionszeiger auswählen (alle Spuren)', aus: NEIN },
+    { t: 'Auswahl umkehren', aus: NEIN },
+    { t: 'Auswahl aller Clips aufheben', aus: !mit, f: () => { wahl = -1; alles(); } },
+    '-',
+    { titel: 'Zusätzlich' },
+    { t: 'Passend machen', aus: !mit || E.teile.length < 2, f: klickeId('passend') },
+    { t: 'Crossfade-Länge', aus: !mit, unter: [['0.01', 'Hart'], ['0.1', 'Kurz 0,1 s'], ['0.5', 'Weich 0,5 s'], ['1', 'Weich 1 s'], ['2', 'Lang 2 s']].map(([v, t]) => ({ t, an: String(E.uebergang) === v, f: () => { merken(); setzen('uebergang', Number(v)); teileGeaendert(); } })) },
+    { t: 'Crossfade-Kurve', aus: !mit, unter: kurvenMenue('kurveUeber') },
+    { t: 'Clip-Lautstärke', aus: !mit || i < 0, unter: [-6, -3, -1, 0, 1, 3, 6].map((db) => ({ t: `${db > 0 ? '+' : ''}${db} dB`, an: i >= 0 && Math.round((E.teile[i] || {}).g || 0) === db, f: () => { merken(); E.teile[i].g = db; teileGeaendert(); } })) },
+    { t: 'Clip-Tempo', aus: !mit || i < 0, unter: [80, 90, 95, 100, 105, 110, 120].map((p) => ({ t: `${p} %`, an: i >= 0 && Math.round(((E.teile[i] || {}).f || 1) * 100) === p, f: () => { merken(); E.teile[i].f = p / 100; teileGeaendert(); } })) },
+  ];
+}
+function effekteMenue() {
+  const liste = (feld, weg) => Object.entries(FX_NAMEN).filter(([k]) => k !== weg).map(([k, t]) => ({ t, an: E[feld] === k, f: () => { merken(); setzen(feld, k); } }));
+  return [
+    { titel: 'Effekte' },
+    { t: 'Effekt hinzufügen', unter: [
+      { t: 'Am Anfang (Fade-In)', unter: liste('effektAnfang', 'bremse') },
+      { t: 'Am Ende (Fade-Out)', unter: liste('effektEnde', 'anlaufen') },
+    ] },
+    '-',
+    { t: 'Alles umgehen', f: () => { merken(); E.effektAnfang = 'kein'; setzen('effektEnde', 'kein'); } },
+  ];
+}
+function spurMenue() {
+  return [
+    { titel: 'Spur' },
+    { t: 'Spur hinzufügen', f: async () => { const f = await ks.oeffnenDialog(false); if (f[0]) weiteresLied(f[0]); } },
+    { t: 'Spur duplizieren', aus: NEIN },
+    { t: 'Kanäle teilen', aus: NEIN, unter: [{ t: 'In linke/rechte Monospuren teilen', aus: NEIN }, { t: 'In Mitte-/Seiten-Monospuren teilen', aus: NEIN }] },
+    '-',
+    { t: 'Clips zur Spur kopieren', aus: NEIN },
+    { t: 'Spur entfernen', aus: NEIN },
+    { t: 'Spur beiseite legen', aus: NEIN },
+    '-',
+    { t: 'Unterspur hinzufügen', aus: NEIN },
+    { t: 'Clips abwechselnd auf zwei Unterspuren staffeln', aus: NEIN },
+    { t: 'Unterspuren in Spuren umwandeln', aus: NEIN, unter: [{ t: 'Effekte zur ersten Spur hinzufügen', aus: NEIN }, { t: 'Effekte zu allen Spuren hinzufügen', aus: NEIN }, { t: 'Effekte zur Spurgruppe hinzufügen', aus: NEIN }] },
+    { t: 'Ausgewählte Spuren in Unterspuren dieser Spur umwandeln', aus: NEIN },
+    '-',
+    { t: 'Ausgewählte Spuren zu Gruppe hinzufügen', aus: NEIN },
+    { t: 'Spurgruppen bearbeiten', aus: NEIN },
+    { t: 'Gruppierung für ausgewählte Spuren aufheben', aus: NEIN },
+    '-',
+    { t: 'Ducking-Bedienelemente anzeigen', aus: NEIN },
+  ];
+}
+function linealMenue() {
+  const r = rasterAn();
+  const raster = (an) => { $('rasterAn').checked = an; $('rasterAn').dispatchEvent(new Event('change')); };
+  return [
+    { titel: 'Zeitlineal' },
+    { t: 'Timecode', aus: NEIN },
+    { t: 'Zeit', an: !r, f: () => raster(false) },
+    { t: 'Samples', aus: NEIN },
+    { t: 'Sample-Blöcke', aus: NEIN },
+    { t: 'Takte und Zählzeiten', an: r, f: () => raster(true) },
+    '-',
+    { t: 'Raster anzeigen', unter: [{ t: 'Ausblenden', an: !r, f: () => raster(false) }, { t: 'Im Hintergrund anzeigen', an: r, f: () => raster(true) }, { t: 'Über den Clips anzeigen', aus: NEIN }] },
+    '-',
+    { t: 'Zeitformat …', aus: NEIN },
+    { t: 'Einstellungen als Standard speichern', aus: NEIN },
+    '-',
+    { t: 'Anfangspunkt des Lineals an Dateibeginn setzen', aus: NEIN },
+    { t: 'Lineal-Nullpunkt am Positionszeiger setzen', aus: NEIN },
+    '-',
+    { t: 'Wiedergabebereich anzeigen', aus: NEIN },
+    { t: 'Wiedergabe-Ankerpunkt anzeigen', aus: NEIN },
+    { t: 'Pre-/Postroll anzeigen', aus: NEIN },
+  ];
+}sv.addEventListener('contextmenu', (ev) => {
+  ev.preventDefault();
+  if (!orig) return;
+  const x = ev.offsetX, y = ev.offsetY;
+  if (y < LINEAL) { kmenu(ev.clientX, ev.clientY, linealMenue()); return; }
+  if (x < SPURKOPF) { kmenu(ev.clientX, ev.clientY, spurMenue()); return; }
+  const o = streifenTreffer(x, y);
+  if (!o || y < o.y || y > o.y + o.hh) {
+    kmenu(ev.clientX, ev.clientY, clipsMenue(null).concat([{ t: 'Einfügen', k: 'Strg+V', aus: !clipAblage, f: () => clipEinfuegen(hatTeile() ? E.teile.length - 1 : 0) }]));
+    return;
+  }
+  if (hatTeile()) waehlen(o.i);
+  const { r, pps } = streifenLayout(sv.clientWidth);
+  const erster = o.i === 0, letzter = o.i === r.length - 1;
+  const einB = Math.max(14, E.einblenden * E.tempo * pps), ausB = Math.max(14, E.ausblenden * E.tempo * pps);
+  if (erster && x < o.x + einB) kmenu(ev.clientX, ev.clientY, fadeMenue('ein'));
+  else if (letzter && x > o.x + o.b - ausB) kmenu(ev.clientX, ev.clientY, fadeMenue('aus'));
+  else if (y < o.y + 15) kmenu(ev.clientX, ev.clientY, effekteMenue());
+  else if (y < o.y + o.hh / 2) kmenu(ev.clientX, ev.clientY, clipsMenue(o));
+  else kmenu(ev.clientX, ev.clientY, aktiverClipMenue(o));
+});
+// Rechtsklick in der Audio-Datei
+cv.addEventListener('contextmenu', (ev) => {
+  ev.preventDefault();
+  if (!orig) return;
+  const mk = E.marken.length > 0;
+  kmenu(ev.clientX, ev.clientY, [
+    { titel: 'Audio-Datei' },
+    { t: 'Clip aus Auswahl erzeugen', k: 'Einfg', aus: !mk, f: klickeId('alsTeil') },
+    { t: 'Auswahlbereich löschen', aus: !mk, f: klickeId('ausschneiden') },
+    { t: 'Nur Auswahlbereich behalten', aus: !mk, f: klickeId('behalten') },
+    { t: 'Auswahl aufheben', k: 'Esc', aus: !mk, f: klickeId('markWeg') },
+    '-',
+    { t: 'Am Positionszeiger teilen', k: 'S', f: klickeId('teilen') },
+    { t: 'Anfang hier', k: 'A', aus: !hauptAnsicht(), f: klickeId('anfangHier') },
+    { t: 'Ende hier', k: 'E', aus: !hauptAnsicht(), f: klickeId('endeHier') },
+    '-',
+    { t: 'Stille wegschneiden', f: klickeId('stille') },
+    { t: 'Refrain finden', f: klickeId('refrain') },
+  ]);
+});
+// Tastenkürzel für die Zwischenablage (Clips)
+document.addEventListener('keydown', (ev) => {
+  if (!ev.ctrlKey || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || !hatTeile()) return;
+  const k = ev.key.toLowerCase();
+  if (k === 'c' && wahl >= 0) { clipAblage = { ...E.teile[wahl] }; meldung('Clip kopiert'); ev.preventDefault(); }
+  else if (k === 'x' && wahl >= 0) { clipAblage = { ...E.teile[wahl] }; $('entfernen').click(); ev.preventDefault(); }
+  else if (k === 'v' && clipAblage) { clipEinfuegen(wahl >= 0 ? wahl : E.teile.length - 1); ev.preventDefault(); }
+});
+
+// ---------- Reiter (Inspektor) ----------
+function reiterWahl(name) {
+  for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === name);
+  for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
+}
+for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => reiterWahl(b.dataset.tab));
 // ---------- Teile bearbeiten ----------
 const randVon = (o, x) => (x - o.x < 9 ? 'q' : o.x + o.b - x < 9 ? 'z' : null);
 // Anfang (q) oder Ende (z) eines Teils setzen, innerhalb des Lieds und mindestens 0,2 s lang
@@ -927,10 +1286,12 @@ function alles() {
   regler('ein', E.einblenden, `${E.einblenden.toFixed(1).replace('.', ',')} s`);
   regler('aus', E.ausblenden, `${E.ausblenden.toFixed(1).replace('.', ',')} s`);
   $('normalisieren').value = E.normalisieren;
+  $('lautheitAnzeige').textContent = E.normalisieren === 'aus' ? 'nicht angeglichen' : E.normalisieren === 'spitze' ? 'Spitze −1 dB' : `Ziel ${String(E.normalisieren).replace('-', '−')} LUFS`;
   $('uebergang').value = String(E.uebergang);
+  for (const k of ['kurveEin', 'kurveAus', 'kurveUeber']) $(k).value = E[k] || 'sinus';
   for (const [box, wert] of [['fxAnfang', E.effektAnfang], ['fxEnde', E.effektEnde]])
     for (const b of $(box).children) b.classList.toggle('on', b.dataset.fx === wert);
-  for (const id of ['speichern', 'play', 'zumAnfang', 'zumEnde', 'anfangHoeren', 'endeHoeren', 'stille', 'refrain', 'teilen'])
+  for (const id of ['speichern', 'speichernOben', 'play', 'zumAnfang', 'zumEnde', 'anfangHoeren', 'endeHoeren', 'stille', 'refrain', 'teilen'])
     $(id).disabled = !hat;
   for (const id of ['anfangHier', 'endeHier']) $(id).disabled = !hat || !haupt;
   const mk = E.marken.length > 0;
@@ -1074,6 +1435,14 @@ document.addEventListener('keydown', (ev) => {
   if (ev.ctrlKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); rueckgaengig(); return; }
   if (ev.ctrlKey && ev.key.toLowerCase() === 's') { ev.preventDefault(); speichern(); return; }
   if (ev.ctrlKey && ev.key.toLowerCase() === 'o') { ev.preventDefault(); $('oeffnen').click(); return; }
+  if (ev.ctrlKey && ev.key.toLowerCase() === 'd') { ev.preventDefault(); if (!$('doppeln').disabled) $('doppeln').click(); return; }
+  if (ev.key === 'Insert' && !$('alsTeil').disabled) { ev.preventDefault(); $('alsTeil').click(); return; }
+  if (ev.key === 'Home') { ev.preventDefault(); $('zumAnfang').click(); return; }
+  // Wie in WaveLab: Eingabetaste = Start, 0 auf dem Ziffernblock = Stopp
+  if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON' && orig) { ev.preventDefault(); spielen(); return; }
+  if (ev.code === 'Numpad0') { ev.preventDefault(); pause(); return; }
+  if (ev.key === 'End') { ev.preventDefault(); $('zumEnde').click(); return; }
+  if (ev.key === 'Backspace' && !$('entfernen').disabled) { ev.preventDefault(); $('entfernen').click(); return; }
   if (!orig) return;
   if (ev.target.tagName === 'SELECT') return;
   if (ev.code === 'Space') { ev.preventDefault(); ton.laeuft ? pause() : spielen(); }
@@ -1276,4 +1645,4 @@ window.addEventListener('resize', () => { welle = null; zeichnen(); });
 })();
 
 // Für automatische Prüfungen
-window.__ks = { get E() { return E; }, alles, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };
+window.__ks = { get E() { return E; }, alles, streifenLayout, waehlen, liedBpm, liedRaster, rohLaenge, weiteresLied, get quellen() { return quellen; }, get kopfA() { return kopfA; }, laden, spielen, pause, schneiden, speichernNach: (ziel, format) => ks.speichern(datei.pfad, ziel, { ...E, quellen: quellen.map((q) => q.pfad) }, format), ton, get datei() { return datei; }, gestreckt, tempoVorbereiten };

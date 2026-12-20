@@ -3,7 +3,7 @@
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { ffmpegArgs, baueFilter } = require('../filter');
+const { ffmpegArgs, baueFilter, FORMATE } = require('../filter');
 const FF = require('ffmpeg-static');
 
 const out = path.join(__dirname, '..', 'test-out');
@@ -41,12 +41,12 @@ for (const f of faelle) {
   const r = spawnSync(FF, ['-loglevel', 'error', ...args], { encoding: 'utf8' });
   if (r.status !== 0) { console.log('✗', f.name, r.stderr.slice(-400)); fehler++; continue; }
   const m = messen(ziel);
-  const ok = Math.abs(m.dauer - dauer) < 0.6 && m.spitze <= 0.1;
+  const ok = Math.abs(m.dauer - dauer) < 0.6 && m.spitze <= -0.8; // Spitzenbegrenzung −1 dBTP
   if (!ok) fehler++;
   console.log(ok ? '✓' : '✗', f.name.padEnd(32), `Länge ${m.dauer.toFixed(2)} s (erwartet ${dauer.toFixed(2)}), Spitze ${m.spitze} dB`);
 }
-for (const fmt of ['m4a', 'flac', 'wav', 'ogg']) {
-  const ziel = path.join(out, 'format.' + fmt);
+for (const fmt of ['m4a', 'flac', 'wav', 'wav24', 'ogg']) {
+  const ziel = path.join(out, 'format-' + fmt + '.' + FORMATE[fmt].ext);
   const { args } = ffmpegArgs(quelle, ziel, basis, fmt);
   const r = spawnSync(FF, ['-loglevel', 'error', ...args], { encoding: 'utf8' });
   const ok = r.status === 0 && fs.statSync(ziel).size > 10000;

@@ -47,7 +47,7 @@
   const z0 = k.E.teile[0].z;
   const rechts = box.left + 4 + (sv.clientWidth > 0 ? 0 : 0);
   // rechten Rand des ersten Teils suchen und 40 px nach links ziehen
-  let xr = 0; for (let x = 60; x < 600; x++) { sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + x, clientY: box.top + 30, bubbles: true })); if (sv.style.cursor === 'ew-resize' && x > 100) { xr = x; break; } }
+  let xr = 0; for (let x = 60; x < 600; x++) { sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + x, clientY: box.top + 30, bubbles: true })); if (sv.style.cursor === 'ew-resize' && x > 200) { xr = x; break; } }
   sv.dispatchEvent(new PointerEvent('pointerdown', { clientX: box.left + xr, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   sv.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));
   sv.dispatchEvent(new PointerEvent('pointerup', { clientX: box.left + xr - 40, clientY: box.top + 30, pointerId: 1, bubbles: true }));

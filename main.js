@@ -175,11 +175,11 @@ ipcMain.handle('laden', async (_e, datei) => {
   const [i, daten] = await Promise.all([info(datei), pcm(datei)]);
   return { ...i, name: path.basename(datei), pfad: datei, daten };
 });
-ipcMain.handle('gestreckt', (_e, dateien, tempo, teile, uebergang) => {
+ipcMain.handle('gestreckt', (_e, dateien, tempo, teile, uebergang, kurveUeber) => {
   const datei = Array.isArray(dateien) ? dateien[0] : dateien;
   if (!teile || !teile.length) return pcm(datei, tempo);
   // Zusammengesetzte Teile, gleiche Rechnung wie beim Speichern, dann gestreckt
-  const b = basis({ teile, uebergang });
+  const b = basis({ teile, uebergang, kurveUeber });
   const graph = [...b.zeilen, `[roh]${Math.abs(tempo - 1) > 0.001 ? TEMPO(tempo) : 'anull'},aresample=44100[aus]`].join(';');
   return lauf(['-hide_banner', '-loglevel', 'error', ...eingaben([].concat(dateien), { teile, uebergang }), '-filter_complex', graph, '-map', '[aus]', '-ac', '2', '-ar', '44100', '-f', 's16le', 'pipe:1'], { roh: true });
 });
