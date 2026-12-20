@@ -181,7 +181,10 @@
   zeigeSchritt('2  Hineinhören');
   await sag('s03', async () => {
     await klick('play');
-    await warte(4000);
+    await warte(3000);
+    // auf die Taktzahlen oben in der Welle zeigen
+    { const r = $('welle').getBoundingClientRect(); await fahre(r.left + r.width * 0.3, r.top + 14, 900); await warte(1200); await fahre(r.left + r.width * 0.45, r.top + 14, 900); }
+    await warte(1500);
     await fahre(...mitte('rasterAn'), 900);
   }, 1500);
   await klick('play');

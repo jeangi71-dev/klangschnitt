@@ -369,23 +369,36 @@ function rasterZeichnen(w, h) {
   const r = rasterAn() ? liedRaster(aktiv) : null;
   if (!r) return;
   const d = sicht().dauer;
-  const pxSchlag = (r.P / d) * w;
-  g.font = '10px Segoe UI';
+  const pxSchlag = (r.P / d) * w, pxTakt = 4 * pxSchlag;
+  // Taktnummern gut lesbar (Rückmeldung 20.12.2026: «ich sehe gar keine Zahlen» – bei langen Liedern fehlten sie ganz):
+  // nur jeden 1./2./4./8./… Takt beschriften, so dass mindestens 44 px Platz bleiben; weiss auf dunklem Schild.
+  let jede = 1;
+  while (jede * pxTakt < 44 && jede < 512) jede *= 2;
+  g.font = 'bold 12px Segoe UI';
+  g.textBaseline = 'middle';
   let nr = 1;
   const erste = r.takt0 - Math.floor(r.takt0 / (4 * r.P)) * 4 * r.P;
-  for (let t = erste, k = 0; t < d; t += r.P, k++) {
+  for (let t = erste; t < d; t += r.P) {
     const x = (t / d) * w;
     const eins = Math.abs(((t - r.takt0) / (4 * r.P)) - Math.round((t - r.takt0) / (4 * r.P))) < 0.01;
     if (eins) {
-      g.fillStyle = 'rgba(255,255,255,0.22)';
-      g.fillRect(x - 0.5, 0, 1, h);
-      if (pxSchlag * 4 > 26) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillText(String(nr), x + 3, 11); }
+      const mitZahl = (nr - 1) % jede === 0;
+      if (mitZahl || pxTakt > 5) {
+        g.fillStyle = mitZahl ? 'rgba(255,255,255,0.38)' : 'rgba(255,255,255,0.16)';
+        g.fillRect(x - 0.5, 0, 1, h);
+      }
+      if (mitZahl) {
+        const txt = String(nr), tb = g.measureText(txt).width + 8;
+        g.fillStyle = 'rgba(14,16,20,0.85)'; g.beginPath(); g.roundRect(x + 2, 2, tb, 16, 4); g.fill();
+        g.fillStyle = '#ffffff'; g.fillText(txt, x + 6, 10.5);
+      }
       nr++;
     } else if (pxSchlag > 6) {
       g.fillStyle = 'rgba(255,255,255,0.07)';
       g.fillRect(x - 0.5, 0, 1, h);
     }
   }
+  g.textBaseline = 'alphabetic';
 }
 
 // Was liegt unter der Maus? Griff, Markierungskante oder nichts
