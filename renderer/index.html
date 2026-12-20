@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https://apps.129-221-181-57.sslip.io">
 <title>Nicole schneidet den Song</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -139,6 +139,7 @@
         <button data-fx="hall"><span>⛪</span>Hall</button>
         <button data-fx="radio"><span>📻</span>Radio</button>
         <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
+        <button data-fx="filter" title="Filter-Fahrt: Höhen gleiten weg (am Anfang: kommen herein)"><span>🎚️</span>Filter</button>
         <button data-fx="anlaufen"><span>🚀</span>Anlaufen</button>
       </div>
       <h4><span class="dot rot"></span>Ausblenden</h4>
@@ -150,6 +151,7 @@
         <button data-fx="hall"><span>⛪</span>Hall</button>
         <button data-fx="radio"><span>📻</span>Radio</button>
         <button data-fx="dumpf"><span>🌊</span>Dumpf</button>
+        <button data-fx="filter" title="Filter-Fahrt: Höhen gleiten weg (am Anfang: kommen herein)"><span>🎚️</span>Filter</button>
         <button data-fx="bremse"><span>🐢</span>Bremse</button>
       </div>
       <div class="mut klein-text">(*) hält die Lautstärke beim Überblenden gleich. Tipp: Die Blenden lassen sich auch in der Montage an den weissen Griffen ziehen.</div>
@@ -228,7 +230,7 @@
 <div class="modal" id="videoModal" hidden>
   <div class="box video">
     <div class="videokopf"><h2>So funktioniert es</h2><button class="btn" id="videoZu">✕ Schliessen</button></div>
-    <video id="video" src="hilfe/erklaervideo.mp4" controls preload="metadata"></video>
+    <video id="video" src="https://apps.129-221-181-57.sslip.io/t/4a266c56e70a5aeb56952658/erklaervideo.mp4" data-ersatz="hilfe/erklaervideo.mp4" controls preload="metadata"></video>
   </div>
 </div>
 

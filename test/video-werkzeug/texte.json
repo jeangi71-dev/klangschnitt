@@ -1,0 +1,17 @@
+{
+  "s01": "Hallo! In diesem Video zeige ich dir Schritt für Schritt, wie du mit «Nicole schneidet den Song» ein zu langes Lied kürzt. Mit sanften Blenden, passendem Tempo und gleichmässiger Lautstärke.",
+  "s02": "Zuerst öffnest du dein Lied. Klicke oben links auf «Öffnen» und wähle die Datei aus. Oben, im Fenster «Audio-Datei», siehst du jetzt das ganze Lied als Welle.",
+  "s03": "Mit dem grünen Knopf, oder mit der Leertaste, hörst du hinein. Die kleinen Zahlen sind die Takte. Darauf rasten deine Schnitte später ein.",
+  "s04": "Das Lied ist gut fünf Minuten lang. Wir wollen es kürzen. Ziehe mit der Maus über den Anfang, bis zu der Stelle, wo du schneiden möchtest. Dann klickst du auf «In Montage». Unten, in der Montage, erscheint dein erster Clip.",
+  "s05": "Jetzt markierst du das Stück, mit dem es weitergehen soll, hier ab zwei Minuten bis zum Schluss. Und wieder: «In Montage». Was dazwischen liegt, fällt einfach weg.",
+  "s06": "Das Programm schneidet automatisch auf der Eins im Takt, und blendet weich über. So hört man den Schnitt nicht. Das Lied ist jetzt eine halbe Minute kürzer.",
+  "s07": "Mit einem Rechtsklick auf den Clip öffnet sich das Menü, wie in WaveLab. Unten, bei «Zusätzlich», wählst du «Übergang zum vorherigen Clip anhören». Hör mal genau hin.",
+  "s08": "Jetzt kommen die Blenden. Im Reiter «Blenden» ziehst du den Regler beim Einblenden nach rechts. So wird das Lied am Anfang sanft lauter.",
+  "s09": "Für den Schluss ziehst du das Ausblenden auf acht Sekunden, und wählst den Effekt «Hall». So klingt das Lied schön aus. Hör selbst.",
+  "s10": "Die Form der Blende wählst du mit einem Rechtsklick auf die Blende in der Montage. Zum Beispiel «Logarithmisch». Die Kurve im Clip zeigt dir sofort, wie die Blende verläuft.",
+  "s11": "Im Reiter «Lautstärke und Tempo» änderst du die Geschwindigkeit. Wir machen das Lied ein wenig schneller, auf hundertfünf Prozent. Die Tonhöhe bleibt dabei gleich.",
+  "s12": "Mit dem Regler «Lautstärke» machst du das ganze Lied lauter oder leiser.",
+  "s13": "Im Reiter «Lautheit» stellst du das Normalisieren ein, zum Beispiel auf Streaming, minus vierzehn LUFS. Dann ist dein Lied genau so laut wie andere Lieder. Das ist ideal für Shows.",
+  "s14": "Zum Schluss wählst du unten das Format, zum Beispiel WAV mit vierundzwanzig Bit, in Studioqualität, und klickst auf «Speichern». Dein Original bleibt dabei immer unverändert.",
+  "s15": "Fertig! Hast du dich vertan, geht es mit Steuerung und Z immer einen Schritt zurück. Viel Spass beim Schneiden!"
+}

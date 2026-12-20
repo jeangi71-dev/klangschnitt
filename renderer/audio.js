@@ -396,6 +396,10 @@ class Spieler {
     const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 450;
     const dg = c.createGain(); dg.gain.value = 1.26;
     weg('dumpf', [lp2, dg]);
+    // Filter-Fahrt: Tiefpass, dessen Frequenz beim Abspielen gleitet (wie filter.js)
+    this.fahrt = c.createBiquadFilter(); this.fahrt.type = 'lowpass'; this.fahrt.Q.value = 1.2; this.fahrt.frequency.value = 18000;
+    const fg = c.createGain(); fg.gain.value = 1.19;
+    weg('filter', [this.fahrt, fg]);
 
     this.quelle = null;
     this.laeuft = false;
@@ -442,7 +446,7 @@ class Spieler {
       x += rateAt(x) * dt;
     }
     xs.push(D); fade.push(fadeAt(D)); rate.push(rateAt(D)); fx.push(fxAt(D));
-    return { dt, xs, fade, rate, fx };
+    return { dt, xs, fade, rate, fx, lA, lE, D };
   }
 
   // puffer: Ton (bei Tempo ≠ 100 % bereits gestreckt), e: Einstellungen, abX: Startpunkt im Ergebnis (s)
@@ -468,7 +472,16 @@ class Spieler {
     kurve(this.fade.gain, p.fade);
     if (p.rate.some((r) => r !== 1)) kurve(q.playbackRate, p.rate);
     else q.playbackRate.value = 1;
-    const trocken = p.fx.map((f) => (f === 'radio' || f === 'dumpf' ? 0 : 1));
+    const trocken = p.fx.map((f) => (f === 'radio' || f === 'dumpf' || f === 'filter' ? 0 : 1));
+    if (p.fx.includes('filter')) {
+      const fq = p.xs.map((x, i) => {
+        if (p.fx[i] !== 'filter') return 18000;
+        const u = x < p.lA ? x / p.lA : (x - (p.D - p.lE)) / p.lE;
+        const a = x < p.lA ? 180 : 18000, b = x < p.lA ? 18000 : 180;
+        return a * Math.pow(b / a, Math.min(1, Math.max(0, u)));
+      });
+      kurve(this.fahrt.frequency, fq);
+    }
     kurve(this.trocken.gain, trocken);
     for (const name of Object.keys(this.wege)) kurve(this.wege[name].gain, p.fx.map((f) => (f === name ? 1 : 0)));
     this.norm.gain.value = Math.pow(10, (normDb || 0) / 20);

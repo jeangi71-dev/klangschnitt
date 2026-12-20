@@ -25,9 +25,9 @@ function messen(datei) {
 
 const basis = { start: 2, ende: 42, lautDb: 0, tempo: 1, einblenden: 2, ausblenden: 4, effektAnfang: 'kein', effektEnde: 'kein', angleichen: false };
 const faelle = [];
-for (const fa of ['kein', 'echo', 'hall', 'radio', 'dumpf', 'anlaufen'])
+for (const fa of ['kein', 'echo', 'hall', 'radio', 'dumpf', 'filter', 'anlaufen'])
   faelle.push({ name: `Anfang ${fa}`, e: { ...basis, effektAnfang: fa } });
-for (const fe of ['echo', 'hall', 'radio', 'dumpf', 'bremse'])
+for (const fe of ['echo', 'hall', 'radio', 'dumpf', 'filter', 'bremse'])
   faelle.push({ name: `Ende ${fe}`, e: { ...basis, effektEnde: fe } });
 faelle.push({ name: 'Tempo 80 %', e: { ...basis, tempo: 0.8 } });
 faelle.push({ name: 'Tempo 125 % + Lautheit + 6 dB', e: { ...basis, tempo: 1.25, angleichen: true, lautDb: 6 } });

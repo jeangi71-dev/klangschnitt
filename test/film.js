@@ -1,0 +1,316 @@
+// Erklärvideo als echte Aufnahme: eine sichtbare Maus bedient das Programm wirklich
+// (echte Maus-Ereignisse über ks.testMaus), jedes Bild und der Ton des Programms werden aufgenommen.
+// Start über test/video-werkzeug/film-aufnehmen.ps1 (setzt window.__film = { lied, ordner, dauern }).
+(async () => {
+  const k = window.__ks;
+  const F = window.__film;
+  const $ = (id) => document.getElementById(id);
+  const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+  const marken = [];
+
+  // ---------- Sichtbare Maus ----------
+  const css = document.createElement('style');
+  css.textContent = `
+    #fmaus{position:fixed;left:0;top:0;width:30px;height:30px;z-index:100000;pointer-events:none;
+      filter:drop-shadow(0 3px 5px rgba(0,0,0,.6));transform:translate(-3px,-2px)}
+    .fwelle{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;z-index:99999;pointer-events:none;
+      border:3px solid #ffd34d;animation:fwelle .55s ease-out forwards}
+    .fwelle.r{border-color:#ff6b6b}
+    @keyframes fwelle{to{transform:scale(3.4);opacity:0}}
+    #ftitel{position:fixed;inset:0;z-index:100001;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;
+      background:radial-gradient(circle at 50% 40%,#203a3c 0,#16181c 70%);color:#fff;font-family:"Segoe UI";transition:opacity .6s}
+    #ftitel img{width:170px;height:170px;filter:drop-shadow(0 18px 40px rgba(34,181,184,.45))}
+    #ftitel h1{font-size:58px;margin:0;font-weight:700}
+    #ftitel p{font-size:28px;margin:0;color:#b9c2d6}
+    #fschritt{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:99998;background:rgba(15,17,22,.92);color:#fff;
+      font:600 22px "Segoe UI";padding:8px 22px;border-radius:12px;border:2px solid #22b5b8;box-shadow:0 8px 30px rgba(0,0,0,.6);transition:opacity .3s}`;
+  document.head.append(css);
+  const maus = document.createElement('div');
+  maus.id = 'fmaus';
+  maus.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M3 2 L3 20 L8 15.5 L11.5 22.5 L14.5 21 L11 14 L18 14 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+  document.body.append(maus);
+  let mx = window.innerWidth / 2, my = window.innerHeight / 2;
+  const setze = (x, y) => { mx = x; my = y; maus.style.left = x + 'px'; maus.style.top = y + 'px'; };
+  setze(mx, my);
+  const schritt = document.createElement('div');
+  schritt.id = 'fschritt'; schritt.style.opacity = 0;
+  document.body.append(schritt);
+  const zeigeSchritt = (t) => { schritt.textContent = t; schritt.style.opacity = t ? 1 : 0; };
+
+  const glatt = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+  // Maus fahren; mit taste = gedrückt halten (Ziehen)
+  async function fahre(x, y, ms = 700, taste = false) {
+    const x0 = mx, y0 = my;
+    const d = Math.hypot(x - x0, y - y0);
+    ms = Math.max(250, Math.min(ms, 250 + d * 1.2));
+    const t0 = performance.now();
+    for (;;) {
+      const u = Math.min(1, (performance.now() - t0) / ms);
+      const g = glatt(u);
+      setze(x0 + (x - x0) * g, y0 + (y - y0) * g);
+      await ks.testMaus('mouseMove', mx, my, taste ? { modifiers: ['leftButtonDown'] } : {});
+      if (u >= 1) break;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  }
+  function welle(rechts) {
+    const w = document.createElement('div');
+    w.className = 'fwelle' + (rechts ? ' r' : '');
+    w.style.left = mx + 'px'; w.style.top = my + 'px';
+    document.body.append(w);
+    setTimeout(() => w.remove(), 700);
+  }
+  const mitte = (el) => { const r = (typeof el === 'string' ? $(el) : el).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  async function klick(el, nurZeigen = false) {
+    const [x, y] = Array.isArray(el) ? el : mitte(el);
+    await fahre(x, y);
+    await warte(180);
+    welle(false);
+    if (!nurZeigen) {
+      await ks.testMaus('mouseDown', x, y);
+      await warte(70);
+      await ks.testMaus('mouseUp', x, y);
+    }
+    await warte(250);
+  }
+  async function rechtsklick(x, y) {
+    await fahre(x, y);
+    await warte(200);
+    welle(true);
+    await ks.testMaus('mouseDown', x, y, { button: 'right' });
+    await warte(60);
+    await ks.testMaus('mouseUp', x, y, { button: 'right' });
+    await warte(450);
+  }
+  async function ziehe(x1, y1, x2, y2, ms = 1400) {
+    await fahre(x1, y1);
+    await warte(150);
+    await ks.testMaus('mouseDown', x1, y1);
+    await fahre(x2, y2, ms, true);
+    await warte(120);
+    await ks.testMaus('mouseUp', x2, y2);
+    await warte(250);
+  }
+  // Regler (input range) auf einen Wert ziehen
+  async function regler(id, wert) {
+    const el = $(id);
+    const r = el.getBoundingClientRect();
+    const min = Number(el.min), max = Number(el.max);
+    const xv = (v) => r.left + 8 + ((v - min) / (max - min)) * (r.width - 16);
+    await ziehe(xv(Number(el.value)), r.top + r.height / 2, xv(wert), r.top + r.height / 2, 1100);
+  }
+  // Menüeintrag im offenen Rechtsklickmenü anklicken
+  async function menue(text) {
+    const e = [...document.querySelectorAll('.kmenu .e')].find((d) => d.textContent.trim().startsWith(text));
+    if (!e) throw new Error('Menüeintrag fehlt: ' + text);
+    const [x, y] = mitte(e);
+    await fahre(x - 40, y, 600);
+    await warte(250);
+    welle(false);
+    e.click();
+    await warte(300);
+  }
+  const reiter = (name) => document.querySelector(`.tab[data-tab="${name}"]`);
+  // Auswahlliste: native Liste lässt sich nicht filmen, darum zeigen und Wert setzen
+  async function auswahl(id, wert) {
+    await klick(id, true);
+    const el = $(id);
+    el.value = wert;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.style.outline = '3px solid #ffd34d';
+    await warte(900);
+    el.style.outline = '';
+  }
+  // Sprechtext: Zeit merken, Länge abwarten (parallel dazu laufen die Handlungen)
+  async function sag(id, handlungen, nach = 500) {
+    marken.push([id, Date.now()]);
+    const d = (F.dauern[id] || 3) * 1000;
+    await Promise.all([warte(d + nach), handlungen ? handlungen() : null]);
+  }
+  function titel(h, p) {
+    const t = document.createElement('div');
+    t.id = 'ftitel';
+    t.innerHTML = '<img src="logo.svg"><h1></h1><p></p>';
+    t.querySelector('h1').textContent = h;
+    t.querySelector('p').textContent = p;
+    document.body.append(t);
+    return t;
+  }
+  const streifen = () => $('streifen');
+  const clipLage = (i) => {
+    const sv = streifen();
+    const b = sv.getBoundingClientRect();
+    const o = k.streifenLayout(sv.clientWidth).r[i];
+    return { x: b.left + sv.clientLeft + o.x, y: b.top + sv.clientTop + o.y, b: o.b, hh: o.hh };
+  };
+
+  // ---------- Aufnahme starten: Bilder und Ton des Programms ----------
+  const dest = k.ton.ctx.createMediaStreamDestination();
+  k.ton.limiter.connect(dest);
+  const rec = new MediaRecorder(dest.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 256000 });
+  const stuecke = [];
+  rec.ondataavailable = (e) => e.data.size && stuecke.push(e.data);
+  let tonStart = 0;
+  const gestartet = new Promise((r) => { rec.onstart = () => { tonStart = Date.now(); r(); }; });
+  if (k.ton.ctx.state !== 'running') await k.ton.ctx.resume();
+  const t0 = await ks.testFilm(true, F.ordner + 'bilder');
+  rec.start(1000);
+  await gestartet;
+
+  // ---------- 1 Titel ----------
+  let t = titel('Ein Lied kürzen', 'Nicole schneidet den Song – so geht’s');
+  await warte(800);
+  await sag('s01', null, 300);
+  t.style.opacity = 0; await warte(650); t.remove();
+
+  // ---------- 2 Öffnen ----------
+  zeigeSchritt('1  Lied öffnen');
+  await sag('s02', async () => {
+    await klick('oeffnen', true);
+    await k.laden(F.lied);
+    await warte(800);
+    await fahre(...mitte('welle'), 900);
+  });
+  const dauer = k.quellen[0].dauer;
+  const welleX = (s) => { const r = $('welle').getBoundingClientRect(); return r.left + (s / dauer) * r.width; };
+  const welleY = () => { const r = $('welle').getBoundingClientRect(); return r.top + r.height * 0.55; };
+
+  // ---------- 3 Anhören ----------
+  zeigeSchritt('2  Hineinhören');
+  await sag('s03', async () => {
+    await klick('play');
+    await warte(4000);
+    await fahre(...mitte('rasterAn'), 900);
+  }, 1500);
+  await klick('play');
+
+  // ---------- 4 Erster Teil ----------
+  zeigeSchritt('3  Anfang markieren  →  «＋ In Montage»');
+  await sag('s04', async () => {
+    await warte(3500);
+    // von rechts nach links ziehen: links liegt der grüne Anfangsgriff
+    await ziehe(welleX(92), welleY(), welleX(0.2), welleY(), 2600);
+    await warte(1200);
+    await klick('alsTeil');
+    await warte(800);
+    await fahre(clipLage(0).x + clipLage(0).b / 2, clipLage(0).y + 40, 900);
+  });
+
+  // ---------- 5 Zweiter Teil ----------
+  zeigeSchritt('4  Fortsetzung markieren  →  «＋ In Montage»');
+  await sag('s05', async () => {
+    await warte(1200);
+    await ziehe(welleX(122), welleY(), welleX(dauer - 0.3), welleY(), 2400);
+    await warte(1500);
+    await klick('alsTeil');
+  });
+
+  // ---------- 6 Passend ----------
+  zeigeSchritt('Automatisch im Takt geschnitten');
+  await sag('s06', async () => {
+    await warte(1500);
+    const c = clipLage(1);
+    await fahre(c.x, c.y + c.hh / 2, 1000);
+    await warte(3000);
+    await fahre(...mitte('neueLaenge'), 1000);
+  });
+
+  // ---------- 7 Rechtsklick, Übergang anhören ----------
+  zeigeSchritt('Rechtsklick wie in WaveLab');
+  await sag('s07', async () => {
+    const c = clipLage(1);
+    await rechtsklick(c.x + Math.min(160, c.b / 3), c.y + c.hh * 0.62);
+    await warte(4200);
+    await menue('Übergang zum vorherigen Clip anhören');
+  }, 200);
+  await warte(8500);
+  await klick('play');
+
+  // ---------- 8 Einblenden ----------
+  zeigeSchritt('5  Einblenden');
+  await sag('s08', async () => {
+    await klick(reiter('blenden'));
+    await warte(2500);
+    await regler('ein', 3);
+  });
+
+  // ---------- 9 Ausblenden mit Hall ----------
+  zeigeSchritt('6  Ausblenden mit Hall');
+  await sag('s09', async () => {
+    await regler('aus', 8);
+    await warte(1200);
+    await klick(document.querySelector('#fxEnde [data-fx="hall"]'));
+  }, 200);
+  await klick(reiter('bearbeiten'));
+  await klick('endeHoeren');
+  await warte(13000);
+  await klick('play');
+
+  // ---------- 10 Kurvenform ----------
+  zeigeSchritt('Form der Blende: Rechtsklick auf die Blende');
+  await sag('s10', async () => {
+    const c = clipLage(1);
+    await rechtsklick(c.x + c.b - 9, c.y + c.hh * 0.4);
+    await warte(2600);
+    await menue('Logarithmisch');
+    await fahre(c.x + c.b - 60, c.y + 30, 900);
+  });
+
+  // ---------- 11 Tempo ----------
+  zeigeSchritt('7  Tempo');
+  await sag('s11', async () => {
+    await klick(reiter('klang'));
+    await warte(2500);
+    await regler('tempo', 105);
+  }, 300);
+  await k.tempoVorbereiten();
+  await klick('play');
+  await warte(7000);
+  await klick('play');
+
+  // ---------- 12 Lautstärke ----------
+  zeigeSchritt('8  Lautstärke');
+  await sag('s12', async () => {
+    await regler('laut', 3);
+    await warte(600);
+    await regler('laut', 0);
+  });
+
+  // ---------- 13 Normalisieren ----------
+  zeigeSchritt('9  Normalisieren');
+  await sag('s13', async () => {
+    await klick(reiter('lautheit'));
+    await warte(2600);
+    await auswahl('normalisieren', '-14');
+  });
+
+  // ---------- 14 Speichern ----------
+  zeigeSchritt('10  Speichern');
+  await sag('s14', async () => {
+    await warte(1500);
+    await auswahl('format', 'wav24');
+    await warte(2000);
+    await klick('speichern', true);
+  });
+  // Wirklich speichern, aber im Hintergrund (sonst steht das Bild still, bis die Datei fertig ist)
+  const speichern = k.speichernNach(F.ordner + 'ergebnis.wav', 'wav24');
+
+  // ---------- 15 Schluss ----------
+  zeigeSchritt('');
+  t = titel('Viel Spass beim Schneiden!', 'Rückgängig: Strg + Z');
+  t.style.opacity = 0; await warte(50); t.style.opacity = 1;
+  await sag('s15', null, 1500);
+
+  // ---------- Aufnahme beenden ----------
+  const ende = Date.now();
+  rec.stop();
+  await new Promise((r) => { rec.onstop = r; });
+  const blob = new Blob(stuecke, { type: 'audio/webm' });
+  await ks.testDatei(F.ordner + 'programmton.webm', new Uint8Array(await blob.arrayBuffer()));
+  const bilder = await ks.testFilm(false);
+  const zeiten = { t0, tonStart, marken, ende };
+  await ks.testDatei(F.ordner + 'zeiten.json', new TextEncoder().encode(JSON.stringify(zeiten)));
+  // Datei wirklich fertig speichern lassen (höchstens 3 Minuten warten)
+  const gespeichert = await Promise.race([speichern.then(() => 'ja', (e) => 'Fehler ' + e.message), warte(180000).then(() => 'Zeit um')]);
+  return { bilder, ton: blob.size, marken: marken.length, gespeichert };
+})();

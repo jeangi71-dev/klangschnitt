@@ -32,7 +32,8 @@ app.on('second-instance', (_e, args) => {
 
 function fenster() {
   win = new BrowserWindow({
-    width: flag('test-video') ? 1600 : 1280, height: flag('test-video') ? 900 : 960, useContentSize: !!flag('test-video'), minWidth: 1000, minHeight: 760,
+    width: flag('test-film') ? 1280 : flag('test-video') ? 1600 : 1280, height: flag('test-film') ? 720 : flag('test-video') ? 900 : 960, useContentSize: !!flag('test-video'), minWidth: flag('test-film') ? 600 : 1000, minHeight: flag('test-film') ? 400 : 760,
+    ...(flag('test-film') ? { frame: false, x: 0, y: 0, focusable: false } : {}),
     backgroundColor: '#14161b', title: 'Nicole schneidet den Song', show: !flag('test-shot'),
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
@@ -44,12 +45,14 @@ function fenster() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Erklärvideo: Bilder aus dem Programm aufnehmen (nur im Prüfmodus)
   if (flag('test-video')) {
-    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(0.8));
+    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(flag('test-film') ? 0.85 : 0.8));
     ipcMain.handle('test-bild', async (_e, datei) => { const b = await win.webContents.capturePage(); fs.writeFileSync(datei, b.toPNG()); return b.getSize(); });
   }
   // Echte Filmaufnahme (nur Prüfmodus): jedes gezeichnete Bild als JPEG mit Zeitstempel,
   // Maus- und Tastenereignisse wie von einer echten Maus
   if (flag('test-film')) {
+    // Die echte Maus und Tastatur gehen durch das Filmfenster hindurch: man kann daneben weiterarbeiten
+    win.setIgnoreMouseEvents(true);
     let film = null;
     ipcMain.handle('test-film', (_e, an, ordner) => {
       if (an) {
@@ -87,6 +90,7 @@ function fenster() {
         const r = await win.webContents.executeJavaScript(fs.readFileSync(js, 'utf8'));
         if (r !== undefined) console.log(JSON.stringify(r));
       } catch (e) { console.error('TESTFEHLER', e.message); }
+      if (flag('test-ende')) app.exit(0);
     }
     const shot = flag('test-shot');
     if (shot) {

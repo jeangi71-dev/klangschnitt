@@ -10,7 +10,7 @@ const RS = 'filter_size=256:phase_shift=12:cutoff=0.98:filter_type=kaiser:kaiser
 const TEMPO = (t) => `rubberband=tempo=${zahl(t)}:pitchq=quality:transients=mixed:detector=compound:channels=together`;
 
 // Effekte, die hinten Nachhall erzeugen und darum Stille anhängen
-const NACHKLANG = { echo: 2.5, hall: 3 };
+const NACHKLANG = { echo: 2.5, hall: 3.5 };
 
 function zahl(x, stellen = 4) {
   return Number(x).toFixed(stellen).replace(/\.?0+$/, '') || '0';
@@ -22,8 +22,9 @@ function effektLaenge(blende) {
 }
 
 // Tonband-Effekt: Stück in Teile zerlegen, jedes Teil langsamer/schneller abspielen
+const BAND_STUFEN = 40;
 function band(label, aus, laenge, anlaufen, tag) {
-  const N = 12;
+  const N = BAND_STUFEN;
   const teile = [];
   const out = [];
   out.push(`[${label}]asplit=${N}${Array.from({ length: N }, (_, i) => `[${tag}s${i}]`).join('')}`);
@@ -44,8 +45,27 @@ function effekt(name, label, aus, laenge, seite, tag) {
   switch (name) {
     case 'echo':
       return [`[${label}]${seite === 'ende' ? `apad=pad_dur=${NACHKLANG.echo},` : ''}aecho=0.85:0.8:380|760:0.45|0.22,atrim=end=${zahl(laenge + (seite === 'ende' ? NACHKLANG.echo : 0))}[${aus}]`];
-    case 'hall':
-      return [`[${label}]${seite === 'ende' ? `apad=pad_dur=${NACHKLANG.hall},` : ''}aecho=0.8:0.75:47|83|131|199|293:0.5|0.42|0.33|0.25|0.17,atrim=end=${zahl(laenge + (seite === 'ende' ? NACHKLANG.hall : 0))}[${aus}]`];
+    case 'hall': {
+      // Raum: unabhängiges Rauschen links/rechts, abklingend (Nachhallzeit ca. 2,6 s), dunkel, ohne Bass
+      const ende = seite === 'ende';
+      const L = laenge + (ende ? NACHKLANG.hall : 0);
+      return [
+        `anoisesrc=d=3.5:c=white:r=${SR}:seed=11:a=1[${tag}nl]`,
+        `anoisesrc=d=3.5:c=white:r=${SR}:seed=23:a=1[${tag}nr]`,
+        `[${tag}nl][${tag}nr]join=inputs=2:channel_layout=stereo,aeval=exprs='val(0)*exp(-2.65*t)*(1-exp(-t*300))|val(1)*exp(-2.65*t)*(1-exp(-t*300))',lowpass=f=7000,highpass=f=120,aformat=sample_fmts=fltp:sample_rates=${SR}:channel_layouts=stereo[${tag}ir]`,
+        `[${label}]${ende ? `apad=pad_dur=${NACHKLANG.hall},` : ''}asplit[${tag}tr][${tag}hs]`,
+        // Hall wächst über den Bereich hinein (am Ende) bzw. klingt aus (am Anfang)
+        `[${tag}hs]highpass=f=200,volume='${ende ? `min(1,0.35+0.65*t/${zahl(Math.max(0.1, laenge))})` : `max(0.35,1-0.65*t/${zahl(Math.max(0.1, laenge))})`}':eval=frame[${tag}hs2]`,
+        `[${tag}hs2][${tag}ir]afir=dry=1:wet=1:gtype=none:irgain=0.022,aformat=sample_fmts=fltp:sample_rates=${SR}:channel_layouts=stereo[${tag}hw]`,
+        `[${tag}tr][${tag}hw]amix=inputs=2:normalize=0:duration=first,atrim=end=${zahl(L)}${ende ? `,afade=t=out:st=${zahl(L - 1.2)}:d=1.2` : ''}[${aus}]`,
+      ];
+    }
+    case 'filter': {
+      // Filter-Fahrt (wie DJs aussteigen): Tiefpass schliesst sich gleichmässig von 18 kHz auf 180 Hz
+      const L = zahl(Math.max(0.1, laenge));
+      const f0 = seite === 'ende' ? 18000 : 180, f1 = seite === 'ende' ? 180 : 18000;
+      return [`[${label}]asetnsamples=n=128,asendcmd=c='0-${L} [expr] lowpass@${tag}fl f ${f0}*exp(log(${f1}/${f0})*TI)',lowpass@${tag}fl=f=${f0}:width_type=q:w=1.2,volume=1.5dB[${aus}]`];
+    }
     case 'radio':
       return [`[${label}]highpass=f=350,lowpass=f=3200,volume=2dB[${aus}]`];
     case 'dumpf':
@@ -218,12 +238,12 @@ function baueFilter(e, bits = 0) {
 function schaetzeDauer(d, fa, fe, lA, lE) {
   const band = (l) => {
     let s = 0;
-    for (let i = 0; i < 12; i++) s += (l / 12) / (1 - 0.8 * ((i + 0.5) / 12));
+    for (let i = 0; i < BAND_STUFEN; i++) s += (l / BAND_STUFEN) / (1 - 0.8 * ((i + 0.5) / BAND_STUFEN));
     return s;
   };
   const bandAn = (l) => {
     let s = 0;
-    for (let i = 0; i < 12; i++) s += (l / 12) / (0.2 + 0.8 * ((i + 0.5) / 12));
+    for (let i = 0; i < BAND_STUFEN; i++) s += (l / BAND_STUFEN) / (0.2 + 0.8 * ((i + 0.5) / BAND_STUFEN));
     return s;
   };
   if (fa === 'anlaufen') d += bandAn(lA) - lA;

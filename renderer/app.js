@@ -314,7 +314,7 @@ function zeichnen() {
       g.fillStyle = '#c8bfff';
       g.fillText(text, x + 9, h - 13);
     };
-    const namen = { echo: 'Echo', hall: 'Hall', radio: 'Radio', dumpf: 'Dumpf', anlaufen: 'Anlaufen', bremse: 'Bremse' };
+    const namen = { echo: 'Echo', hall: 'Hall', radio: 'Radio', dumpf: 'Dumpf', filter: 'Filter-Fahrt', anlaufen: 'Anlaufen', bremse: 'Bremse' };
     if (lA) schild(namen[E.effektAnfang], x1 + 16);
     if (lE) schild(namen[E.effektEnde], x2 - 16 - g.measureText(namen[E.effektEnde]).width - 18);
   } else {
@@ -827,7 +827,7 @@ for (const k of ['kurveEin', 'kurveAus', 'kurveUeber']) $(k).addEventListener('c
 
 // ---------- Rechtsklickmenüs der Montage (Aufbau wie im WaveLab-Handbuch) ----------
 const KURVEN_NAMEN = [['linear', 'Linear'], ['sinus', 'Sinus (*)'], ['wurzel', 'Quadratwurzel (*)'], ['sinusoid', 'Sinusoid'], ['log', 'Logarithmisch'], ['exp', 'Exponentiell'], ['expplus', 'Exponentiell+']];
-const FX_NAMEN = { kein: 'Ohne Effekt', echo: 'Echo', hall: 'Hall', radio: 'Radio', dumpf: 'Dumpf', anlaufen: 'Anlaufen (Platte startet)', bremse: 'Bremse (Platte stoppt)' };
+const FX_NAMEN = { kein: 'Ohne Effekt', echo: 'Echo', hall: 'Hall', radio: 'Radio', dumpf: 'Dumpf', filter: 'Filter-Fahrt', anlaufen: 'Anlaufen (Platte startet)', bremse: 'Bremse (Platte stoppt)' };
 let clipAblage = null;   // kopierter Clip
 let fadeAblage = null;   // kopierte Blende { kurve, laenge }
 const kurvenMenue = (feld) => KURVEN_NAMEN.map(([k, t]) => ({ t, an: (E[feld] || 'sinus') === k, f: () => { merken(); setzen(feld, k); } }));
@@ -1253,6 +1253,11 @@ $('passend').addEventListener('click', () => {
   teileGeaendert();
 });
 // ---------- Anleitung (Erklärvideo) ----------
+// Das Video liegt auf dem eigenen Server (fester Link); ohne Internet spielt das mitgelieferte.
+$('video').addEventListener('error', () => {
+  const v = $('video');
+  if (v.dataset.ersatz && !v.src.endsWith(v.dataset.ersatz)) { v.src = v.dataset.ersatz; if (!$('videoModal').hidden) v.play().catch(() => {}); }
+});
 function anleitungZeigen() {
   pause();
   $('videoModal').hidden = false;
@@ -1273,9 +1278,9 @@ document.addEventListener('keydown', (ev) => {
   ev.stopImmediatePropagation();
 }, true);
 // Einmal nach dem Update auf das Video hinweisen (nicht im Prüfmodus)
-if (!localStorage.getItem('anleitungGesehen') && !ks.testModus) {
-  localStorage.setItem('anleitungGesehen', 'ja');
-  setTimeout(() => meldung('Neu: Erklärvideo – oben auf «❓ Anleitung» klicken', 7000), 1200);
+if (localStorage.getItem('anleitungGesehen') !== '2' && !ks.testModus) {
+  localStorage.setItem('anleitungGesehen', '2');
+  setTimeout(() => meldung('Neues Erklärvideo – oben auf «❓» klicken', 7000), 1200);
 }
 
 $('autoPassend').checked = localStorage.getItem('autoPassend') !== 'nein';
